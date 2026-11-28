@@ -1,5 +1,5 @@
-import { chapterInterface, chapterPanel } from './chapter.js?v=ff582883c4c3';
-import { createChapterAudio } from './chapter-audio.js?v=ff582883c4c3';
+import { chapterInterface, chapterPanel } from './chapter.js?v=ec14a99c90de';
+import { createChapterAudio } from './chapter-audio.js?v=ec14a99c90de';
 
 const app = document.querySelector('#app');
 const notice = document.querySelector('#notice');
@@ -65,9 +65,12 @@ let toastTimer;
 let uploading = false;
 let sceneBusy = false;
 let gabrielBusy = false;
+let diceBusy = false;
 let soundEnabled = false;
 let videoNeedsPlay = false;
 let updateAt = performance.now();
+let roomTimer;
+let roomTick = 0;
 
 function remember(newToken) {
   token = newToken;
@@ -83,19 +86,23 @@ function readAccess() {
   const fragment = new URLSearchParams(location.hash.slice(1));
   const linkedInvite = !projection && validAccessKey(fragment.get('invite')) ? fragment.get('invite') : null;
   const linkedScreen = projection && validAccessKey(fragment.get('screen')) ? fragment.get('screen') : null;
-  if (linkedInvite) { invite = linkedInvite; remember(null); }
-  if (linkedScreen) screenAccess = linkedScreen;
   try {
-    if (linkedInvite) {
-      sessionStorage.setItem('the-z-world-invite', linkedInvite);
-    } else if (!projection) {
+    if (projection) screenAccess = sessionStorage.getItem('the-z-world-screen');
+    else {
       invite = sessionStorage.getItem('the-z-world-invite');
       token = sessionStorage.getItem('the-z-world-account');
     }
-    if (linkedScreen) sessionStorage.setItem('the-z-world-screen', linkedScreen);
-    else if (projection) screenAccess = sessionStorage.getItem('the-z-world-screen');
-    if (linkedInvite || linkedScreen) history.replaceState(null, '', location.pathname + location.search);
   } catch {}
+  if (linkedInvite) {
+    if (linkedInvite !== invite) remember(null);
+    invite = linkedInvite;
+  }
+  if (linkedScreen) screenAccess = linkedScreen;
+  try {
+    if (linkedInvite) sessionStorage.setItem('the-z-world-invite', linkedInvite);
+    if (linkedScreen) sessionStorage.setItem('the-z-world-screen', linkedScreen);
+  } catch {}
+  if (linkedInvite || linkedScreen) history.replaceState(null, '', location.pathname + location.search);
   return Boolean(linkedInvite || linkedScreen);
 }
 
@@ -132,7 +139,7 @@ function portraitAsset({ id, outfit }) {
 
 function roster(editable = false) {
   const cast = roomCharacters.map(person => {
-    const body = `<img src="${portraitAsset(person)}" alt="" ${editable ? `data-character-portrait="${person.id}"` : ''}><strong>${person.name}</strong><span class="job">${person.job}</span>${editable ? `<span class="cast-level" data-character-level="${person.id}"></span><span class="cast-action">${icon('edit')}Modifier la fiche</span>` : ''}`;
+    const body = `<img src="${portraitAsset(person)}" alt="" loading="lazy" ${editable ? `data-character-portrait="${person.id}"` : ''}><strong>${person.name}</strong><span class="job">${person.job}</span>${editable ? `<span class="cast-level" data-character-level="${person.id}"></span><span class="cast-action">${icon('edit')}Modifier la fiche</span>` : ''}`;
     return editable
       ? `<button class="cast-card ${person.id}" data-action="edit" data-id="${person.id}">${body}</button>`
       : `<article class="cast-card ${person.id}">${body}</article>`;
@@ -211,9 +218,20 @@ function gabrielPanel() {
   </section>`;
 }
 
+function dicePanel() {
+  return `<section id="des" class="panel dice-panel" aria-labelledby="dice-title">
+    <div class="panel-header"><h2 id="dice-title">Dés de la partie</h2><div class="action-row">
+      <button type="button" class="button small" data-action="roll-die" data-id="6">Lancer un D6</button>
+      <button type="button" class="button small primary" data-action="roll-die" data-id="20">Lancer un D20</button>
+    </div></div>
+    <p class="dice-result" data-dice-result role="status"></p>
+    <details class="dice-history"><summary>Historique des lancers</summary><ol data-dice-history></ol></details>
+  </section>`;
+}
+
 function master() {
   return `${header('Maître du jeu', 'shield')}<main class="container">
-    <div class="intro"><div><div class="eyebrow">Espace maître du jeu</div><h1>Régie de la partie</h1><p>Gère les fiches et choisis ce qui apparaît sur les écrans.</p></div><div class="action-row"><a class="button" href="#chapitre">Scénario</a><a class="button" href="#bestiaire">${icon('alert')}Bestiaire</a>${projectionLink('Ouvrir le projecteur')}</div></div>
+    <div class="intro"><div><div class="eyebrow">Espace maître du jeu</div><h1>Régie de la partie</h1><p>Gère les fiches et choisis ce qui apparaît sur les écrans.</p></div><div class="action-row"><a class="button" href="#chapitre">Scénario</a><a class="button" href="#des">Dés</a><a class="button" href="#bestiaire">${icon('alert')}Bestiaire</a>${projectionLink('Ouvrir le projecteur')}</div></div>
     ${openingPanel()}${gabrielPanel()}${chapterPanel()}
     <div class="dashboard-grid">${program()}
       <section class="panel" aria-labelledby="media-title">
@@ -221,25 +239,26 @@ function master() {
         <div class="media-library"><div class="media-list" id="media-list"></div><p id="upload-state" class="upload-state" role="status" hidden></p><p class="media-help">Images JPG, PNG, WEBP ou GIF et vidéos MP4, WEBM ou OGV. 50 Mo par fichier.</p></div>
       </section>
     </div>
-    ${roster(true)}${enemyDesk()}<dialog id="edit-dialog" class="panel" aria-labelledby="edit-title"></dialog>
+    ${dicePanel()}${roster(true)}${enemyDesk()}<dialog id="edit-dialog" class="panel" aria-labelledby="edit-title"></dialog>
   </main>`;
 }
 
 function player() {
   const { id, name, job } = state.character;
   return `${header(name, 'user')}<main class="container">
-    <div class="intro"><div><div class="eyebrow">Fiche de personnage</div><h1>${name}</h1><p>${job}</p></div></div>
+    <div class="intro"><div><div class="eyebrow">Fiche de personnage</div><h1>${name}</h1><p>${job}</p></div><a class="button" href="#des">Dés de la partie</a></div>
     ${gabrielPanel()}${chapterPanel()}
     <div class="dashboard-grid player-grid">
       <section class="panel sheet ${id}" aria-labelledby="attributes-title"><div class="sheet-art"><img src="${portraitAsset(state.character)}" alt="Portrait de ${name}" data-character-portrait="${id}"></div><div class="sheet-stats" data-sheet></div></section>
       <div class="player-updates">${threatPanel()}${program()}</div>
     </div>
+    ${dicePanel()}
   </main>`;
 }
 
 function projector() {
   return `<main class="projection" aria-label="Écran de projection">
-    <header class="projection-bar">${brand()}<div class="top-actions">${statusMarkup()}<button class="button small" data-action="fullscreen" aria-label="Plein écran">${icon('expand')}<span class="projection-label">Plein écran</span></button></div></header>
+    <header class="projection-bar">${brand()}<p class="projection-roll" data-projection-roll role="status" hidden></p><div class="top-actions">${statusMarkup()}<button class="button small" data-action="fullscreen" aria-label="Plein écran">${icon('expand')}<span class="projection-label">Plein écran</span></button></div></header>
     <div class="projection-content"><div class="projection-stage" data-stage>${standby()}</div><aside class="projection-side" hidden>${gabrielPanel()}${chapterPanel()}${threatPanel()}</aside></div>
   </main>`;
 }
@@ -273,17 +292,21 @@ function paintConnection() {
     invitation.open = !invite;
     invitation.querySelector('[data-invite-label]').textContent = invite ? 'Utiliser une autre invitation' : 'Lien d’invitation';
   }
-  help.textContent = needsInvite && !invite ? 'Colle ton lien personnel, puis saisis ton code à trois chiffres.' : 'Entre les trois chiffres de ton code personnel.';
+  const instruction = needsInvite && !invite ? 'Colle ton lien personnel, puis saisis ton code à trois chiffres.' : 'Entre les trois chiffres de ton code personnel.';
+  if (help.textContent !== instruction) help.textContent = instruction;
 }
 
 function replaceChanged(container, content) {
   if (container.dataset.content === content) return;
   const active = document.activeElement;
   const action = container.contains(active) && active.dataset.action;
-  const id = action && active.dataset.id;
+  const { id, step, round } = action ? active.dataset : {};
   container.innerHTML = content;
   container.dataset.content = content;
-  if (action) [...container.querySelectorAll('button')].find(button => button.dataset.action === action && button.dataset.id === id)?.focus({ preventScroll: true });
+  if (action) [...container.querySelectorAll('button')].find(button => {
+    const { dataset } = button;
+    return dataset.action === action && dataset.id === id && dataset.step === step && dataset.round === round;
+  })?.focus({ preventScroll: true });
 }
 
 function paintLibrary() {
@@ -292,7 +315,7 @@ function paintLibrary() {
   replaceChanged(list, state.catalog.map(item => {
     const active = state.scene?.id === item.id;
     const preview = item.poster ?? (item.kind === 'image' && item.builtIn ? item.asset ?? 'service-neuro.jpg' : null);
-    const thumbnail = preview ? `<img src="${asset(preview)}" alt="">` : icon(item.kind);
+    const thumbnail = preview ? `<img src="${asset(preview)}" alt="" loading="lazy">` : icon(item.kind);
     const label = active ? 'Relancer' : 'Diffuser';
     return `<div class="media-item${active ? ' active' : ''}"><div class="media-thumbnail">${thumbnail}</div><div class="media-copy"><strong>${escape(item.name)}</strong><span>${item.kind === 'video' ? 'Vidéo' : 'Image'}${active ? ' · En diffusion' : ''}</span></div><button class="button small${active ? '' : ' primary'}" data-action="broadcast" data-id="${item.id}" aria-label="${label} ${escape(item.name)}">${icon('play')}${label}</button></div>`;
   }).join(''));
@@ -355,6 +378,26 @@ function paintCharacters() {
     const src = portraitAsset(character);
     if (portrait && portrait.src !== src) portrait.src = src;
   }
+}
+
+function paintDice() {
+  const roll = app.querySelector('[data-dice-result], [data-projection-roll]');
+  if (!roll) return;
+  const rolls = state?.rolls ?? [];
+  const latest = rolls.at(-1);
+  const label = item => `${item.name} · D${item.sides} · ${item.result}`;
+  const value = latest ? label(latest) : 'Aucun lancer pour le moment.';
+  if (roll.textContent !== value || roll.dataset.rollId !== latest?.id) {
+    roll.textContent = value;
+    if (latest) roll.dataset.rollId = latest.id;
+  }
+  if (roll.matches('[data-projection-roll]')) {
+    roll.hidden = !latest;
+    return;
+  }
+  const history = app.querySelector('[data-dice-history]');
+  history.parentElement.hidden = !latest;
+  replaceChanged(history, rolls.toReversed().map(item => `<li>${escape(label(item))}</li>`).join(''));
 }
 
 function paintSheet() {
@@ -447,6 +490,7 @@ function paint() {
   paintChapter(app.querySelector('[data-chapter]'), state?.chapter, view, chapterAudio.enabled, replaceChanged);
   chapterAudio.update(state?.chapter?.scene ? state.chapter.sound : null, state?.serverTime);
   paintGabriel();
+  paintDice();
   const side = app.querySelector('.projection-side');
   if (side) {
     side.hidden = !side.querySelector('section:not([hidden])');
@@ -478,10 +522,20 @@ function post(path, data) {
 
 function applyState(next, number) {
   if (number < acceptedNumber) return;
+  if (next.unchanged && state?.revision !== next.revision) return;
+  if (state?.revision !== undefined && next.revision < state.revision) return;
   acceptedNumber = number;
-  state = next;
   updateAt = performance.now();
   online = true;
+  if (next.unchanged) {
+    state.serverTime = next.serverTime;
+    paintConnection();
+    const video = app.querySelector('[data-stage] video');
+    if (video) syncVideo(video);
+    chapterAudio.update(state.chapter?.scene ? state.chapter.sound : null, next.serverTime);
+    return;
+  }
+  state = next;
   const nextView = projection ? 'projection' : next.role === 'mj' ? 'mj' : next.role ? 'player' : 'lobby';
   if (view !== nextView) show(nextView);
   else paint();
@@ -490,23 +544,30 @@ function applyState(next, number) {
 async function refresh() {
   const number = ++refreshNumber;
   const requestedToken = token;
+  const requestedScreen = screenAccess;
+  const revision = state?.revision;
+  const unchangedAccess = () => requestedToken === token && requestedScreen === screenAccess;
   try {
-    const next = await request('/api/state');
-    if (requestedToken === token) applyState(next, number);
+    const next = await request(revision === undefined ? '/api/state' : `/api/state?since=${revision}`);
+    if (unchangedAccess()) applyState(next, number);
+    return true;
   } catch (error) {
-    if (requestedToken !== token || number < acceptedNumber) return;
+    if (!unchangedAccess() || number < acceptedNumber) return false;
     if (error.status === 401 && token) {
       leave();
       toast('Ta session a expiré. Reconnecte-toi.', true);
-      return;
+      return false;
     }
+    online = false;
     if (error.status === 403 && projection && screenAccess) {
       screenAccess = null;
       try { sessionStorage.removeItem('the-z-world-screen'); } catch {}
+      state = null;
+      show('projection');
       toast(error.message, true);
     }
-    online = false;
     paintConnection();
+    return false;
   }
 }
 
@@ -542,6 +603,7 @@ async function enter(form) {
   const invitation = pasted ? accessFromLink(pasted) : invite;
   const error = form.querySelector('[role="alert"]');
   const button = form.querySelector('button');
+  if (button.disabled) return;
   if (pasted && !invitation) {
     error.textContent = 'Colle le lien complet de ton compte sur The Z World.';
     form.elements.invitation.focus();
@@ -567,9 +629,11 @@ async function enter(form) {
       invite = invitation;
       try { sessionStorage.setItem('the-z-world-invite', invitation); } catch {}
     }
+    state = null;
     remember(account.token);
-    const next = await request('/api/state');
-    if (token === account.token) applyState(next, ++refreshNumber);
+    if (!(await refresh()) && token === account.token && form.isConnected) {
+      error.textContent = 'Le code est accepté. La connexion à la partie va se rétablir automatiquement.';
+    }
   } catch (problem) {
     if (!form.isConnected) return;
     remember(null);
@@ -703,6 +767,13 @@ function changeChapter(button) {
   return changeGame(button, '/api/chapter', data, messages[action]);
 }
 
+async function rollDice(button) {
+  if (diceBusy) return;
+  diceBusy = true;
+  try { await changeGame(button, '/api/dice', { sides: Number(button.dataset.id) }); }
+  finally { diceBusy = false; }
+}
+
 async function setChapterVolume(input) {
   const requestedToken = token;
   try {
@@ -737,6 +808,7 @@ const actions = {
   'play-intro': () => changeScene('show', 'intro'),
   gabriel: changeGabriel,
   chapter: changeChapter,
+  'roll-die': rollDice,
   'chapter-sound-toggle': async () => {
     try { await chapterAudio.toggle(); paint(); }
     catch { toast('Le navigateur ne permet pas d’activer le son du chapitre.', true); }
@@ -773,14 +845,23 @@ app.addEventListener('submit', event => {
 readAccess();
 show(projection ? 'projection' : 'lobby');
 window.addEventListener('hashchange', () => {
-  if (!readAccess()) return;
+  const previousAccess = projection ? screenAccess : invite;
+  if (!readAccess() || previousAccess === (projection ? screenAccess : invite)) return;
   acceptedNumber = ++refreshNumber;
   state = null;
+  online = null;
   show(projection ? 'projection' : 'lobby');
-  refresh();
+  followRoom();
 });
 async function followRoom() {
+  clearTimeout(roomTimer);
+  const tick = ++roomTick;
   await refresh();
-  setTimeout(followRoom, view === 'lobby' ? 2200 : 950);
+  if (tick !== roomTick) return;
+  const audible = (chapterAudio.enabled && state?.chapter?.scene)
+    || (soundEnabled && state?.scene?.media.kind === 'video' && state.scene.playing);
+  const delay = view === 'lobby' && !token ? 5000 : 950;
+  roomTimer = setTimeout(followRoom, document.hidden && !audible ? 10000 : delay);
 }
+document.addEventListener('visibilitychange', () => { followRoom(); });
 followRoom();

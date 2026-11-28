@@ -291,6 +291,14 @@ dialog::backdrop { background: #08060cc5; }
 .recovery-actions .icon { color: var(--accent); width: 16px; height: 16px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: .55rem; margin-top: 1.05rem; }
 
+.dice-panel { margin-top: 1rem; }
+.dice-panel .panel-header { flex-wrap: wrap; gap: .5rem; }
+.dice-result { padding: .7rem 1rem; color: var(--accent); font-weight: 650; }
+.dice-history { margin: 0 1rem .85rem; color: var(--muted); }
+.dice-history summary { cursor: pointer; font-size: .9rem; }
+.dice-history ol { margin: .5rem 0 0; padding-inline-start: 1.5rem; line-height: 1.6; }
+.projection-roll { text-align: center; font: 650 .9rem/1.25 var(--mono); color: var(--accent); overflow-wrap: anywhere; }
+
 .enemy-desk { margin-top: 25px; border-color: #503141; }
 .enemy-header { flex-wrap: wrap; }
 .enemy-header h2 .icon, .threat-panel h2 .icon { color: #ff9da8; }
