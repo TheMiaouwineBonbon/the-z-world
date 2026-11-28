@@ -1,5 +1,5 @@
-import { chapterInterface, chapterPanel } from './chapter.js?v=512e6ed10c0e';
-import { createChapterAudio } from './chapter-audio.js?v=512e6ed10c0e';
+import { chapterInterface, chapterPanel } from './chapter.js?v=9c4bb66b5265';
+import { createChapterAudio } from './chapter-audio.js?v=9c4bb66b5265';
 
 const app = document.querySelector('#app');
 const notice = document.querySelector('#notice');
@@ -76,23 +76,34 @@ function remember(newToken) {
   } catch {}
 }
 
+const validAccessKey = value => /^[a-f0-9]{48}$/.test(value ?? '');
+
 function readAccess() {
   const fragment = new URLSearchParams(location.hash.slice(1));
-  const valid = value => /^[a-f0-9]{48}$/.test(value ?? '');
-  if (valid(fragment.get('invite'))) invite = fragment.get('invite');
-  if (valid(fragment.get('screen'))) screenAccess = fragment.get('screen');
-  if (invite || screenAccess) history.replaceState(null, '', location.pathname + location.search);
+  const linkedInvite = !projection && validAccessKey(fragment.get('invite')) ? fragment.get('invite') : null;
+  const linkedScreen = projection && validAccessKey(fragment.get('screen')) ? fragment.get('screen') : null;
+  if (linkedInvite) { invite = linkedInvite; remember(null); }
+  if (linkedScreen) screenAccess = linkedScreen;
   try {
-    if (invite) {
-      sessionStorage.setItem('the-z-world-invite', invite);
-      remember(null);
+    if (linkedInvite) {
+      sessionStorage.setItem('the-z-world-invite', linkedInvite);
     } else if (!projection) {
       invite = sessionStorage.getItem('the-z-world-invite');
       token = sessionStorage.getItem('the-z-world-account');
     }
-    if (screenAccess) sessionStorage.setItem('the-z-world-screen', screenAccess);
+    if (linkedScreen) sessionStorage.setItem('the-z-world-screen', linkedScreen);
     else if (projection) screenAccess = sessionStorage.getItem('the-z-world-screen');
+    if (linkedInvite || linkedScreen) history.replaceState(null, '', location.pathname + location.search);
   } catch {}
+  return Boolean(linkedInvite || linkedScreen);
+}
+
+function accessFromLink(text) {
+  try {
+    const url = new URL(text);
+    const key = new URLSearchParams(url.hash.slice(1)).get('invite');
+    return (url.protocol === 'https:' || url.origin === root.origin) && validAccessKey(key) ? key : null;
+  } catch { return null; }
 }
 
 function brand() {
@@ -137,6 +148,7 @@ function lobby() {
         <div class="access-icon">${icon('key')}</div><h2 id="access-title">Rejoindre la table</h2>
         <p data-access-help>Entre les trois chiffres de ton code personnel.</p>
         <form id="login-form" novalidate>
+          <details class="invitation-field" data-invite-form hidden><summary data-invite-label>Lien d’invitation</summary><label class="visually-hidden" for="invitation">Lien d’invitation</label><input id="invitation" name="invitation" type="url" inputmode="url" autocomplete="off" placeholder="Colle ton lien d’invitation" aria-describedby="login-error"></details>
           <label for="code">Code d’accès</label><div class="code-field"><input id="code" name="code" type="text" inputmode="numeric" maxlength="3" autocomplete="off" aria-describedby="login-error" required><span class="current" aria-hidden="true">–</span><span aria-hidden="true">–</span><span aria-hidden="true">–</span></div>
           <button class="button primary full" type="submit">${icon('login')} Entrer dans la salle</button>
           <p class="form-message" id="login-error" role="alert"></p>
@@ -247,7 +259,16 @@ function paintConnection() {
     link.hidden = (onPages || state?.requiresInvite) && !state?.screenInvite;
   }
   const help = app.querySelector('[data-access-help]');
-  if (help && (onPages || state?.requiresInvite) && !invite) help.textContent = 'Ouvre ton lien d’invitation pour saisir ton code.';
+  if (!help) return;
+  const needsInvite = onPages || state?.requiresInvite;
+  const invitation = app.querySelector('[data-invite-form]');
+  invitation.hidden = !needsInvite;
+  if (needsInvite && invitation.dataset.hasKey !== String(Boolean(invite))) {
+    invitation.dataset.hasKey = String(Boolean(invite));
+    invitation.open = !invite;
+    invitation.querySelector('[data-invite-label]').textContent = invite ? 'Utiliser une autre invitation' : 'Lien d’invitation';
+  }
+  help.textContent = needsInvite && !invite ? 'Colle ton lien personnel, puis saisis ton code à trois chiffres.' : 'Entre les trois chiffres de ton code personnel.';
 }
 
 function replaceChanged(container, content) {
@@ -503,11 +524,21 @@ function setDigits(field) {
 }
 
 async function enter(form) {
-  const code = new FormData(form).get('code');
+  const fields = new FormData(form);
+  const code = fields.get('code');
+  const pasted = fields.get('invitation').trim();
+  const invitation = pasted ? accessFromLink(pasted) : invite;
   const error = form.querySelector('[role="alert"]');
   const button = form.querySelector('button');
-  if ((onPages || state?.requiresInvite) && !invite) {
-    error.textContent = 'Le lien de ton personnage est nécessaire pour entrer.';
+  if (pasted && !invitation) {
+    error.textContent = 'Colle le lien complet de ton compte sur The Z World.';
+    form.elements.invitation.focus();
+    return;
+  }
+  if ((onPages || state?.requiresInvite) && !invitation) {
+    error.textContent = 'Ajoute le lien d’invitation associé à ton compte.';
+    form.querySelector('[data-invite-form]').open = true;
+    form.elements.invitation.focus();
     return;
   }
   if (!/^\d{3}$/.test(code)) {
@@ -518,11 +549,17 @@ async function enter(form) {
   button.disabled = true;
   error.textContent = '';
   try {
-    const account = await post('/api/login', { code, invite });
+    const account = await post('/api/login', { code, invite: invitation });
+    if (!form.isConnected) return;
+    if (invitation) {
+      invite = invitation;
+      try { sessionStorage.setItem('the-z-world-invite', invitation); } catch {}
+    }
     remember(account.token);
     const next = await request('/api/state');
-    applyState(next, ++refreshNumber);
+    if (token === account.token) applyState(next, ++refreshNumber);
   } catch (problem) {
+    if (!form.isConnected) return;
     remember(null);
     error.textContent = problem.message;
     form.elements.code.select();
@@ -719,6 +756,13 @@ app.addEventListener('submit', event => {
 
 readAccess();
 show(projection ? 'projection' : 'lobby');
+window.addEventListener('hashchange', () => {
+  if (!readAccess()) return;
+  acceptedNumber = ++refreshNumber;
+  state = null;
+  show(projection ? 'projection' : 'lobby');
+  refresh();
+});
 async function followRoom() {
   await refresh();
   setTimeout(followRoom, view === 'lobby' ? 2200 : 950);
