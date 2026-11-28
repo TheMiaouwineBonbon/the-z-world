@@ -1,5 +1,5 @@
-import { chapterInterface, chapterPanel } from './chapter.js?v=ec14a99c90de';
-import { createChapterAudio } from './chapter-audio.js?v=ec14a99c90de';
+import { chapterInterface, chapterPanel } from './chapter.js?v=1fae119bebf3';
+import { createChapterAudio } from './chapter-audio.js?v=1fae119bebf3';
 
 const app = document.querySelector('#app');
 const notice = document.querySelector('#notice');
@@ -54,7 +54,6 @@ const paintChapter = chapterInterface({ asset, escape, icon });
 const chapterAudio = createChapterAudio();
 
 let token = null;
-let invite = null;
 let screenAccess = null;
 let view = null;
 let state = null;
@@ -89,29 +88,15 @@ function readAccess() {
   try {
     if (projection) screenAccess = sessionStorage.getItem('the-z-world-screen');
     else {
-      invite = sessionStorage.getItem('the-z-world-invite');
       token = sessionStorage.getItem('the-z-world-account');
     }
   } catch {}
-  if (linkedInvite) {
-    if (linkedInvite !== invite) remember(null);
-    invite = linkedInvite;
-  }
   if (linkedScreen) screenAccess = linkedScreen;
   try {
-    if (linkedInvite) sessionStorage.setItem('the-z-world-invite', linkedInvite);
     if (linkedScreen) sessionStorage.setItem('the-z-world-screen', linkedScreen);
   } catch {}
   if (linkedInvite || linkedScreen) history.replaceState(null, '', location.pathname + location.search);
   return Boolean(linkedInvite || linkedScreen);
-}
-
-function accessFromLink(text) {
-  try {
-    const url = new URL(text);
-    const key = new URLSearchParams(url.hash.slice(1)).get('invite');
-    return (url.protocol === 'https:' || url.origin === root.origin) && validAccessKey(key) ? key : null;
-  } catch { return null; }
 }
 
 function brand() {
@@ -160,7 +145,6 @@ function lobby() {
         <div class="access-icon">${icon('key')}</div><h2 id="access-title">Rejoindre la table</h2>
         <p data-access-help>Entre les trois chiffres de ton code personnel.</p>
         <form id="login-form" novalidate>
-          <details class="invitation-field" data-invite-form hidden><summary data-invite-label>Lien d’invitation</summary><label class="visually-hidden" for="invitation">Lien d’invitation</label><input id="invitation" name="invitation" type="url" inputmode="url" autocomplete="off" placeholder="Colle ton lien d’invitation" aria-describedby="login-error"></details>
           <label for="code">Code d’accès</label><div class="code-field"><input id="code" name="code" type="text" inputmode="numeric" maxlength="3" autocomplete="off" aria-describedby="login-error" required><span class="current" aria-hidden="true">–</span><span aria-hidden="true">–</span><span aria-hidden="true">–</span></div>
           <button class="button primary full" type="submit">${icon('login')} Entrer dans la salle</button>
           <p class="form-message" id="login-error" role="alert"></p>
@@ -173,7 +157,7 @@ function lobby() {
 
 function standby() {
   const message = view === 'mj' ? 'Choisis une image ou une vidéo dans la médiathèque.' : 'Le média choisi par le MJ apparaîtra ici.';
-  const missingScreenAccess = projection && (onPages || state?.requiresInvite) && !screenAccess;
+  const missingScreenAccess = projection && (onPages || state?.requiresScreenAccess) && !screenAccess;
   return `<div class="standby"><div class="standby-icon">${icon('monitor')}</div><strong>${missingScreenAccess ? 'Projection sur invitation' : 'En attente de diffusion'}</strong><p>${missingScreenAccess ? 'Ouvre le lien de projection depuis la table connectée.' : message}</p></div>`;
 }
 
@@ -280,20 +264,9 @@ function paintConnection() {
   label.classList.toggle('waiting', online === null);
   label.classList.toggle('offline', online === false);
   for (const link of app.querySelectorAll('[data-projection-link]')) {
-    link.hidden = (onPages || state?.requiresInvite) && !state?.screenInvite;
+    link.hidden = (onPages || state?.requiresScreenAccess) && !state?.screenInvite;
   }
-  const help = app.querySelector('[data-access-help]');
-  if (!help) return;
-  const needsInvite = onPages || state?.requiresInvite;
-  const invitation = app.querySelector('[data-invite-form]');
-  invitation.hidden = !needsInvite;
-  if (needsInvite && invitation.dataset.hasKey !== String(Boolean(invite))) {
-    invitation.dataset.hasKey = String(Boolean(invite));
-    invitation.open = !invite;
-    invitation.querySelector('[data-invite-label]').textContent = invite ? 'Utiliser une autre invitation' : 'Lien d’invitation';
-  }
-  const instruction = needsInvite && !invite ? 'Colle ton lien personnel, puis saisis ton code à trois chiffres.' : 'Entre les trois chiffres de ton code personnel.';
-  if (help.textContent !== instruction) help.textContent = instruction;
+
 }
 
 function replaceChanged(container, content) {
@@ -440,7 +413,7 @@ function paintStage() {
   if (!stage) return;
   const scene = state?.scene;
   const stamp = scene?.revision ?? '';
-  const stageMode = stamp || (projection && (onPages || state?.requiresInvite) && !screenAccess ? 'invite' : 'waiting');
+  const stageMode = stamp || (projection && (onPages || state?.requiresScreenAccess) && !screenAccess ? 'invite' : 'waiting');
   if (stage.dataset.stamp !== stageMode) {
     stage.dataset.stamp = stageMode;
     stage.classList.toggle('has-scene', Boolean(scene));
@@ -599,22 +572,9 @@ function setDigits(field) {
 async function enter(form) {
   const fields = new FormData(form);
   const code = fields.get('code');
-  const pasted = fields.get('invitation').trim();
-  const invitation = pasted ? accessFromLink(pasted) : invite;
   const error = form.querySelector('[role="alert"]');
   const button = form.querySelector('button');
   if (button.disabled) return;
-  if (pasted && !invitation) {
-    error.textContent = 'Colle le lien complet de ton compte sur The Z World.';
-    form.elements.invitation.focus();
-    return;
-  }
-  if ((onPages || state?.requiresInvite) && !invitation) {
-    error.textContent = 'Ajoute le lien d’invitation associé à ton compte.';
-    form.querySelector('[data-invite-form]').open = true;
-    form.elements.invitation.focus();
-    return;
-  }
   if (!/^\d{3}$/.test(code)) {
     error.textContent = 'Saisis un code à trois chiffres.';
     form.elements.code.focus();
@@ -623,12 +583,8 @@ async function enter(form) {
   button.disabled = true;
   error.textContent = '';
   try {
-    const account = await post('/api/login', { code, invite: invitation });
+    const account = await post('/api/login', { code });
     if (!form.isConnected) return;
-    if (invitation) {
-      invite = invitation;
-      try { sessionStorage.setItem('the-z-world-invite', invitation); } catch {}
-    }
     state = null;
     remember(account.token);
     if (!(await refresh()) && token === account.token && form.isConnected) {
@@ -845,8 +801,8 @@ app.addEventListener('submit', event => {
 readAccess();
 show(projection ? 'projection' : 'lobby');
 window.addEventListener('hashchange', () => {
-  const previousAccess = projection ? screenAccess : invite;
-  if (!readAccess() || previousAccess === (projection ? screenAccess : invite)) return;
+  const previousAccess = screenAccess;
+  if (!readAccess() || previousAccess === screenAccess) return;
   acceptedNumber = ++refreshNumber;
   state = null;
   online = null;
