@@ -285,9 +285,7 @@ dialog::backdrop { background: #08060cc5; }
 .edit-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .8rem; }
 .edit-grid label { display: block; font-size: .83rem; font-weight: 600; }
 .edit-grid label span { color: var(--muted); font-weight: 400; }
-.edit-grid input { display: block; width: 100%; padding: .55rem .65rem; margin-top: .3rem; border: 1px solid #5d4769; border-radius: 6px; background: #110d17; color: var(--text); }
-.edit-level { grid-column: 1 / -1; }
-.edit-level input { max-width: 11rem; }
+.edit-grid :is(input, select) { display: block; width: 100%; padding: .55rem .65rem; margin-top: .3rem; border: 1px solid #5d4769; border-radius: 6px; background: #110d17; color: var(--text); font: inherit; }
 .recovery-actions { min-width: 0; margin: 1rem 0 0; padding: .5rem .65rem .7rem; border: 1px solid #4d365a; border-radius: 7px; }
 .recovery-actions legend { color: var(--muted); padding: 0 .25rem; font-size: .82rem; }
 .recovery-actions .icon { color: var(--accent); width: 16px; height: 16px; }

@@ -1,5 +1,5 @@
-import { chapterInterface, chapterPanel } from './chapter.js?v=9c4bb66b5265';
-import { createChapterAudio } from './chapter-audio.js?v=9c4bb66b5265';
+import { chapterInterface, chapterPanel } from './chapter.js?v=ff582883c4c3';
+import { createChapterAudio } from './chapter-audio.js?v=ff582883c4c3';
 
 const app = document.querySelector('#app');
 const notice = document.querySelector('#notice');
@@ -13,6 +13,7 @@ const roomCharacters = [
   { id: 'dylan', name: 'Dylan', job: 'Agent de service hospitalier' },
   { id: 'johane', name: 'Johane', job: 'Aide-soignante' },
 ];
+const survivalPortraits = { marine: 'marine-survivante.jpg', dylan: 'dylan-survivant.jpg', johane: 'johane-survivante.jpg' };
 const gabrielChoices = { save: 'Sauver Gabriel', leave: 'Laisser Gabriel' };
 const properties = [
   { key: 'health', label: 'Vitalité', max: 20, icon: 'heart' },
@@ -125,9 +126,13 @@ function header(account, roleIcon) {
   return `<header class="topbar"><div class="container topbar-inner">${brand()}<div class="top-actions">${statusMarkup()}<span class="top-separator" aria-hidden="true"></span>${roleIcon === 'shield' ? '' : projectionLink()}${accountMarkup}</div></div></header>`;
 }
 
+function portraitAsset({ id, outfit }) {
+  return asset((outfit === 'survie' && survivalPortraits[id]) || `${id}.jpg`);
+}
+
 function roster(editable = false) {
   const cast = roomCharacters.map(person => {
-    const body = `<img src="${asset(`${person.id}.jpg`)}" alt=""><strong>${person.name}</strong><span class="job">${person.job}</span>${editable ? `<span class="cast-level" data-character-level="${person.id}"></span><span class="cast-action">${icon('edit')}Modifier la fiche</span>` : ''}`;
+    const body = `<img src="${portraitAsset(person)}" alt="" ${editable ? `data-character-portrait="${person.id}"` : ''}><strong>${person.name}</strong><span class="job">${person.job}</span>${editable ? `<span class="cast-level" data-character-level="${person.id}"></span><span class="cast-action">${icon('edit')}Modifier la fiche</span>` : ''}`;
     return editable
       ? `<button class="cast-card ${person.id}" data-action="edit" data-id="${person.id}">${body}</button>`
       : `<article class="cast-card ${person.id}">${body}</article>`;
@@ -226,7 +231,7 @@ function player() {
     <div class="intro"><div><div class="eyebrow">Fiche de personnage</div><h1>${name}</h1><p>${job}</p></div></div>
     ${gabrielPanel()}${chapterPanel()}
     <div class="dashboard-grid player-grid">
-      <section class="panel sheet ${id}" aria-labelledby="attributes-title"><div class="sheet-art"><img src="${asset(`${id}.jpg`)}" alt="Portrait de ${name}"></div><div class="sheet-stats" data-sheet></div></section>
+      <section class="panel sheet ${id}" aria-labelledby="attributes-title"><div class="sheet-art"><img src="${portraitAsset(state.character)}" alt="Portrait de ${name}" data-character-portrait="${id}"></div><div class="sheet-stats" data-sheet></div></section>
       <div class="player-updates">${threatPanel()}${program()}</div>
     </div>
   </main>`;
@@ -340,11 +345,15 @@ function paintGabriel() {
   }
 }
 
-function paintCharacterLevels() {
-  for (const character of state?.characters ?? []) {
+function paintCharacters() {
+  const characters = state?.characters ?? (state?.character ? [state.character] : []);
+  for (const character of characters) {
     const label = app.querySelector(`[data-character-level="${character.id}"]`);
     const value = `Niveau ${character.level ?? 1}`;
     if (label && label.textContent !== value) label.textContent = value;
+    const portrait = app.querySelector(`[data-character-portrait="${character.id}"]`);
+    const src = portraitAsset(character);
+    if (portrait && portrait.src !== src) portrait.src = src;
   }
 }
 
@@ -394,18 +403,21 @@ function paintStage() {
     stage.classList.toggle('has-scene', Boolean(scene));
     videoNeedsPlay = false;
     if (!scene) stage.innerHTML = standby();
-    else if (scene.media.kind === 'image') stage.innerHTML = `<img src="${escape(new URL(scene.media.url, api).href)}" alt="${escape(scene.media.name)}">`;
     else {
       const mediaLink = new URL(scene.media.builtIn && scene.media.asset ? asset(scene.media.asset) : scene.media.url, api);
-      mediaLink.searchParams.set('scene', stamp);
-      const poster = scene.media.poster ? ` poster="${asset(scene.media.poster)}"` : '';
-      stage.innerHTML = `<video playsinline preload="auto" data-revision="${stamp}" src="${escape(mediaLink.href)}"${poster} aria-label="${escape(scene.media.name)}"></video><button class="button small sound" data-action="sound"></button>`;
-      const video = stage.querySelector('video');
-      video.muted = !soundEnabled;
-      video.addEventListener('loadedmetadata', () => syncVideo(video));
-      video.addEventListener('error', () => {
-        if (video.isConnected) stage.innerHTML = `<div class="standby"><strong>Vidéo indisponible</strong><p>Le navigateur ne parvient pas à lire ce fichier.</p></div>`;
-      });
+      if (scene.media.kind === 'image') {
+        stage.innerHTML = `<img src="${escape(mediaLink.href)}" alt="${escape(scene.media.name)}">`;
+      } else {
+        mediaLink.searchParams.set('scene', stamp);
+        const poster = scene.media.poster ? ` poster="${asset(scene.media.poster)}"` : '';
+        stage.innerHTML = `<video playsinline preload="auto" data-revision="${stamp}" src="${escape(mediaLink.href)}"${poster} aria-label="${escape(scene.media.name)}"></video><button class="button small sound" data-action="sound"></button>`;
+        const video = stage.querySelector('video');
+        video.muted = !soundEnabled;
+        video.addEventListener('loadedmetadata', () => syncVideo(video));
+        video.addEventListener('error', () => {
+          if (video.isConnected) stage.innerHTML = `<div class="standby"><strong>Vidéo indisponible</strong><p>Le navigateur ne parvient pas à lire ce fichier.</p></div>`;
+        });
+      }
     }
   }
   const video = stage.querySelector('video');
@@ -440,7 +452,7 @@ function paint() {
     side.hidden = !side.querySelector('section:not([hidden])');
     side.parentElement.classList.toggle('with-events', !side.hidden);
   }
-  paintCharacterLevels();
+  paintCharacters();
   paintSheet();
 }
 
@@ -599,9 +611,10 @@ async function upload(file) {
 function editSheet(id) {
   const character = state.characters.find(person => person.id === id);
   const dialog = app.querySelector('#edit-dialog');
+  const outfit = character.outfit ?? 'service';
   dialog.innerHTML = `<div class="panel-header"><h2 id="edit-title">${icon('edit')}Fiche de ${character.name}</h2><button class="button ghost small" data-action="close-edit" aria-label="Fermer">${icon('close')}</button></div>
     <form id="edit-form" class="dialog-body" data-id="${id}">
-      <div class="edit-grid"><label class="edit-level">Niveau<input name="level" type="number" inputmode="numeric" min="1" max="${Number.MAX_SAFE_INTEGER}" step="1" value="${character.level ?? 1}" required></label>${properties.map(({ key, label, max }) => `<label>${label} <span>/ ${max}</span><input name="${key}" type="number" inputmode="numeric" min="0" max="${max}" step="1" value="${character.stats[key]}" required></label>`).join('')}</div>
+      <div class="edit-grid"><label>Niveau<input name="level" type="number" inputmode="numeric" min="1" max="${Number.MAX_SAFE_INTEGER}" step="1" value="${character.level ?? 1}" required></label><label>Tenue<select name="outfit" data-original="${outfit}"><option value="service" ${outfit === 'service' ? 'selected' : ''}>Tenue de service</option><option value="survie" ${outfit === 'survie' ? 'selected' : ''}>Tenue de survie</option></select></label>${properties.map(({ key, label, max }) => `<label>${label} <span>/ ${max}</span><input name="${key}" type="number" inputmode="numeric" min="0" max="${max}" step="1" value="${character.stats[key]}" required></label>`).join('')}</div>
       <fieldset class="recovery-actions"><legend>Restauration immédiate</legend><div class="action-row"><button type="button" class="button small" data-action="restore" data-resource="health">${icon('heart')}Vitalité</button><button type="button" class="button small" data-action="restore" data-resource="nerve">${icon('pulse')}Sang-froid</button><button type="button" class="button small" data-action="restore" data-resource="both">Restaurer les deux</button></div></fieldset>
       <div class="dialog-actions"><button type="button" class="button" data-action="close-edit">Fermer</button><button type="submit" class="button primary">Enregistrer</button></div>
     </form>`;
@@ -610,16 +623,19 @@ function editSheet(id) {
 
 async function saveSheet(form) {
   if (form.dataset.pending) return;
-  const changes = [...new FormData(form)].filter(([key, value]) => value !== form.elements.namedItem(key).defaultValue);
-  if (!changes.length) { form.closest('dialog').close(); return; }
-  const stats = Object.fromEntries(changes.filter(([key]) => key !== 'level').map(([key, value]) => [key, Number(value)]));
-  const level = changes.find(([key]) => key === 'level')?.[1];
+  const changes = Object.fromEntries([...new FormData(form)].filter(([key, value]) => {
+    const field = form.elements.namedItem(key);
+    return value !== (field.dataset.original ?? field.defaultValue);
+  }));
+  if (!Object.keys(changes).length) { form.closest('dialog').close(); return; }
+  const { level, outfit, ...changedStats } = changes;
+  const stats = Object.fromEntries(Object.entries(changedStats).map(([key, value]) => [key, Number(value)]));
   const button = form.querySelector('[type="submit"]');
   form.dataset.pending = 'true';
   button.disabled = true;
   const requestedToken = token;
   try {
-    const next = await post(`/api/characters/${form.dataset.id}`, { stats, level: level === undefined ? undefined : Number(level) });
+    const next = await post(`/api/characters/${form.dataset.id}`, { stats, level: level === undefined ? undefined : Number(level), outfit });
     if (requestedToken !== token) return;
     applyState(next, ++refreshNumber);
     form.closest('dialog').close();
