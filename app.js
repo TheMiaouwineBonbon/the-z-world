@@ -1,5 +1,5 @@
-import { chapterInterface, chapterPanel } from './chapter.js?v=b4bf939427b3';
-import { createChapterAudio } from './chapter-audio.js?v=b4bf939427b3';
+import { chapterInterface, chapterPanel } from './chapter.js?v=0a9ab88e5a65';
+import { createChapterAudio } from './chapter-audio.js?v=0a9ab88e5a65';
 
 const app = document.querySelector('#app');
 const notice = document.querySelector('#notice');
@@ -125,12 +125,40 @@ function portraitAsset({ id, outfit, skinAsset }) {
 
 function roster(editable = false) {
   const cast = roomCharacters.map(person => {
-    const body = `<img src="${portraitAsset(person)}" alt="" loading="lazy" ${editable ? `data-character-portrait="${person.id}"` : ''}><strong>${person.name}</strong><span class="job">${person.job}</span>${editable ? `<span class="cast-level" data-character-level="${person.id}"></span><span class="cast-action">${icon('edit')}Modifier la fiche</span>` : ''}`;
+    const body = `<img src="${portraitAsset(person)}" alt="" loading="lazy" ${editable ? `data-character-portrait="${person.id}"` : ''}><strong>${person.name}</strong><span class="job">${person.job}</span>`;
     return editable
-      ? `<button class="cast-card ${person.id}" data-action="edit" data-id="${person.id}">${body}</button>`
+      ? `<article class="cast-card mj-card ${person.id}" aria-label="${person.name}">${body}<span class="cast-level" data-character-level="${person.id}"></span>
+        <div class="quick-stats" data-quick-stats="${person.id}"></div>
+        <div class="cast-items" data-cast-items="${person.id}"></div>
+        <button type="button" class="button small cast-edit" data-action="edit" data-id="${person.id}">${icon('edit')}Fiche complète</button></article>`
       : `<article class="cast-card ${person.id}">${body}</article>`;
   }).join('');
-  return `<section class="roster" aria-labelledby="cast-title"><div class="section-heading">${icon('group')}<h2 id="cast-title">Les personnages</h2></div><div class="cast-grid">${cast}</div></section>`;
+  const help = editable ? '<p class="section-help">Utilise − et + pendant la partie. La fiche complète sert au niveau, aux statistiques, au skin et à l’inventaire.</p>' : '';
+  return `<section class="roster" aria-labelledby="cast-title"><div class="section-heading">${icon('group')}<h2 id="cast-title">Les personnages</h2></div>${help}<div class="cast-grid">${cast}</div></section>`;
+}
+
+function quickStats(character) {
+  return properties.slice(0, 2).map(({ key, label, max, icon: glyph }) => {
+    const value = character.stats[key];
+    const step = (delta, text) => `<button type="button" class="button small step" data-action="adjust" data-id="${character.id}" data-step="${key}:${delta}" aria-label="${text} : ${label} de ${character.name}" ${value + delta < 0 || value + delta > max ? 'disabled' : ''}>${delta < 0 ? '−' : '+'}</button>`;
+    return `<div class="quick-stat ${key}">
+      <span class="quick-label">${icon(glyph)}${label}</span>
+      ${step(-1, 'Retirer 1')}
+      <span class="quick-value" aria-live="polite"><strong>${value}</strong>/${max}</span>
+      ${step(1, 'Ajouter 1')}
+      <span class="meter" aria-hidden="true"><span style="width:${value * 100 / max}%"></span></span>
+    </div>`;
+  }).join('');
+}
+
+function adjustStat(button) {
+  const [key, delta] = button.dataset.step.split(':');
+  const character = state?.characters?.find(person => person.id === button.dataset.id);
+  const max = properties.find(property => property.key === key)?.max;
+  if (!character || !max) return;
+  const value = Math.min(max, Math.max(0, character.stats[key] + Number(delta)));
+  if (value === character.stats[key]) return;
+  return changeGame(button, `/api/characters/${character.id}`, { stats: { [key]: value } });
 }
 
 function lobby() {
@@ -173,9 +201,8 @@ function program() {
 function enemyDesk() {
   return `<section id="bestiaire" class="panel enemy-desk" aria-labelledby="enemy-title">
     <div class="panel-header enemy-header"><h2 id="enemy-title">${icon('alert')}Bestiaire</h2>
-      <label class="target-label" for="enemy-target">Écrans ciblés</label>
-      <select id="enemy-target"><option value="all">Tous les joueurs et le projecteur</option>${roomCharacters.map(person => `<option value="${person.id}">${person.name}</option>`).join('')}</select>
     </div>
+    <fieldset class="enemy-targets"><legend>Faire apparaître sur</legend>${[['all', 'Tous les écrans'], ...roomCharacters.map(person => [person.id, person.name])].map(([value, label], index) => `<label><input type="radio" name="enemy-target" value="${value}" ${index ? '' : 'checked'}><span>${label}</span></label>`).join('')}</fieldset>
     <div class="active-enemies" data-active-enemies></div>
     <div class="enemy-gallery" data-enemy-gallery></div>
   </section>`;
@@ -209,13 +236,14 @@ function dicePanel() {
       <button type="button" class="button small" data-action="roll-die" data-id="6">Lancer un D6</button>
       <button type="button" class="button small primary" data-action="roll-die" data-id="20">Lancer un D20</button>
     </div></div>
+    ${view === 'player' ? '<div class="dock-vitals" data-dock-vitals></div>' : ''}
     <p class="dice-result" data-dice-result role="status"></p>
     <details class="dice-history"><summary>Historique des lancers</summary><ol data-dice-history></ol></details>
   </section>`;
 }
 
-function storyPanel() {
-  return `<section id="mj-story" role="tabpanel" aria-labelledby="mj-tab-story" tabindex="0" hidden>
+function storyPanel(visible = false) {
+  return `<section id="mj-story" role="tabpanel" aria-labelledby="mj-tab-story" tabindex="-1" ${visible ? '' : 'hidden'}>
     <header class="panel story-cover">
       <img src="${asset('service-neuro.jpg')}" alt="">
       <div>
@@ -286,42 +314,100 @@ async function loadStory(panel) {
   }
 }
 
-function selectMasterTab(tab) {
+const masterTabs = [
+  { id: 'partie', label: 'Partie', glyph: 'play' },
+  { id: 'ecrans', label: 'Écrans', glyph: 'monitor' },
+  { id: 'personnages', label: 'Personnages', glyph: 'group' },
+  { id: 'story', label: 'Histoire', glyph: 'map' },
+];
+const tabMemory = 'the-z-world-mj-tab';
+
+function selectMasterTab(tab, remember = true) {
   for (const control of app.querySelectorAll('[data-mj-tab]')) {
     const selected = control === tab;
     control.setAttribute('aria-selected', String(selected));
     control.tabIndex = selected ? 0 : -1;
     document.getElementById(control.getAttribute('aria-controls')).hidden = !selected;
   }
-  if (tab.id === 'mj-tab-story') loadStory(app.querySelector('[data-story-content]'));
+  if (remember) try { sessionStorage.setItem(tabMemory, tab.dataset.mjTab); } catch {}
+  if (tab.dataset.mjTab === 'story') loadStory(app.querySelector('[data-story-content]'));
+}
+
+function openMasterTab(id) {
+  const tab = app.querySelector(`[data-mj-tab="${id}"]`);
+  if (!tab) return;
+  selectMasterTab(tab);
+  app.querySelector('.mj-sticky')?.scrollIntoView({ block: 'start' });
 }
 
 function master() {
-  return `${header('Maître du jeu', 'shield')}<main class="container">
-    <div class="intro"><div><div class="eyebrow">Espace maître du jeu</div><h1>Régie de la partie</h1><p>Gère les fiches et choisis ce qui apparaît sur les écrans.</p></div></div>
-    <div class="mj-tabs" role="tablist" aria-label="Espace maître du jeu">
-      <button type="button" id="mj-tab-regie" role="tab" aria-selected="true" aria-controls="mj-regie" data-mj-tab>Régie</button>
-      <button type="button" id="mj-tab-story" role="tab" aria-selected="false" aria-controls="mj-story" tabindex="-1" data-mj-tab>Histoire</button>
+  let current = 'partie';
+  try { current = sessionStorage.getItem(tabMemory) ?? current; } catch {}
+  if (!masterTabs.some(({ id }) => id === current)) current = 'partie';
+  const tabs = masterTabs.map(({ id, label, glyph }) => `<button type="button" id="mj-tab-${id}" role="tab" aria-selected="${id === current}" aria-controls="mj-${id}" ${id === current ? '' : 'tabindex="-1"'} data-mj-tab="${id}">${icon(glyph)}${label}</button>`).join('');
+  const panel = (id, content) => `<section id="mj-${id}" role="tabpanel" aria-labelledby="mj-tab-${id}" tabindex="-1" ${id === current ? '' : 'hidden'}>${content}</section>`;
+  queueMicrotask(() => { if (current === 'story') loadStory(app.querySelector('[data-story-content]')); });
+  return `${header('Maître du jeu', 'shield')}<main class="container mj-main">
+    <div class="mj-sticky">
+      <div class="live-bar" data-live-bar aria-label="Ce que voient les joueurs"></div>
+      <div class="mj-tabs" role="tablist" aria-label="Espace maître du jeu">${tabs}</div>
     </div>
-    <section id="mj-regie" role="tabpanel" aria-labelledby="mj-tab-regie" tabindex="0">
-    <nav class="action-row mj-shortcuts" aria-label="Raccourcis de la régie"><a class="button" href="#chapitre">Scénario</a><a class="button" href="#des">Dés</a><a class="button" href="#bestiaire">${icon('alert')}Bestiaire</a>${projectionLink('Ouvrir le projecteur')}</nav>
-    ${openingPanel()}${gabrielPanel()}${chapterPanel()}
-    <div class="dashboard-grid">${program()}
+    ${panel('partie', `${openingPanel()}${gabrielPanel()}${chapterPanel()}`)}
+    ${panel('ecrans', `<div class="dashboard-grid">${program()}
       <section class="panel" aria-labelledby="media-title">
         <div class="panel-header media-header"><h2 id="media-title">${icon('folder')}Médiathèque</h2><button class="button small primary" data-action="pick">${icon('plus')} Importer</button><input id="media-file" type="file" accept=".jpg,.jpeg,.png,.webp,.gif,.mp4,.webm,.ogv" hidden></div>
         <div class="media-library"><div class="media-list" id="media-list"></div><p id="upload-state" class="upload-state" role="status" hidden></p><p class="media-help">Images JPG, PNG, WEBP ou GIF et vidéos MP4, WEBM ou OGV. 50 Mo par fichier.</p></div>
       </section>
-    </div>
-    ${dicePanel()}${roster(true)}${enemyDesk()}<dialog id="edit-dialog" class="panel" aria-labelledby="edit-title"></dialog>
-    </section>
-    ${storyPanel()}
+    </div>${enemyDesk()}`)}
+    ${panel('personnages', `${roster(true)}${dicePanel()}<dialog id="edit-dialog" class="panel" aria-labelledby="edit-title"></dialog>`)}
+    ${storyPanel(current === 'story')}
   </main>`;
+}
+
+function paintLiveBar() {
+  const bar = app.querySelector('[data-live-bar]');
+  if (!bar) return;
+  const chip = (tab, glyph, label, value, extra = '', tone = '') => `<div class="live-chip ${tone}"><button type="button" class="live-link" data-action="open-tab" data-id="${tab}">${icon(glyph)}<span><small>${label}</small><strong>${escape(value)}</strong></span></button>${extra}</div>`;
+  const scene = state?.scene;
+  const enemies = state?.encounters ?? [];
+  const chips = [chip('ecrans', 'monitor', 'À l’écran', scene ? scene.media.name : 'Rien',
+    scene ? `<button type="button" class="button small ghost" data-action="stop" aria-label="Arrêter la diffusion">${icon('stop')}</button>` : '', scene ? 'on' : '')];
+  chips.push(chip('ecrans', 'alert', 'Ennemis', enemies.length ? `${enemies.length} à l’écran` : 'Aucun',
+    enemies.length ? `<button type="button" class="button small ghost" data-action="clear-enemies" aria-label="Retirer tous les ennemis">${icon('close')}</button>` : '', enemies.length ? 'danger' : ''));
+  const round = state?.gabriel;
+  if (round?.visible) {
+    const count = Object.keys(round.votes ?? {}).length;
+    const value = round.outcome ? gabrielChoices[round.outcome] : `${count}/${roomCharacters.length} votes`;
+    chips.push(chip('partie', 'user', 'Gabriel', value, '', round.outcome ? '' : 'wait'));
+  }
+  const offer = state?.chapter?.offer;
+  if (offer) chips.push(chip('partie', 'group', 'Vote du groupe', `${Object.keys(offer.votes ?? {}).length}/${roomCharacters.length} votes`, '', 'wait'));
+  const roll = state?.rolls?.at(-1);
+  if (roll) chips.push(chip('personnages', 'pulse', 'Dernier dé', `${roll.name} · D${roll.sides} · ${roll.result}`));
+  replaceChanged(bar, `${chips.join('')}${projectionLink('Projecteur')}`);
+  paintConnection();
+}
+
+async function clearEnemies(button) {
+  const ids = (state?.encounters ?? []).map(({ id }) => id);
+  if (!ids.length) return;
+  button.disabled = true;
+  const requestedToken = token;
+  try {
+    let next;
+    for (const id of ids) next = await post('/api/encounters', { action: 'remove', id });
+    if (requestedToken === token) applyState(next, ++refreshNumber);
+    toast('Tous les ennemis ont été retirés.');
+  } catch (error) {
+    toast(error.message, true);
+    await refresh();
+  } finally { button.disabled = false; }
 }
 
 function player() {
   const { id, name, job } = state.character;
-  return `${header(name, 'user')}<main class="container">
-    <div class="intro"><div><div class="eyebrow">Fiche de personnage</div><h1>${name}</h1><p>${job}</p></div><a class="button" href="#des">Dés de la partie</a></div>
+  return `${header(name, 'user')}<main class="container player-main">
+    <div class="intro"><div><div class="eyebrow">Fiche de personnage</div><h1>${name}</h1><p>${job}</p></div><a class="button dice-link" href="#des">Dés de la partie</a></div>
     ${gabrielPanel()}${chapterPanel()}
     <div class="dashboard-grid player-grid">
       <section class="panel sheet ${id}" aria-labelledby="attributes-title"><div class="sheet-art"><img src="${portraitAsset(state.character)}" alt="Portrait de ${name}" data-character-portrait="${id}"></div><div class="sheet-stats" data-sheet></div></section>
@@ -390,19 +476,24 @@ function paintLibrary() {
   }).join(''));
 }
 
+const enemyTarget = () => app.querySelector('[name="enemy-target"]:checked')?.value ?? 'all';
+
 function paintEnemyDesk() {
   const gallery = app.querySelector('[data-enemy-gallery]');
   if (!gallery) return;
-  const target = app.querySelector('#enemy-target').value;
+  const target = enemyTarget();
   const encounters = state?.encounters ?? [];
   const active = app.querySelector('[data-active-enemies]');
   const labels = Object.fromEntries(roomCharacters.map(person => [person.id, person.name]));
   const entries = encounters.map(({ id, name, target: recipient }) => `<div class="active-enemy"><span><strong>${escape(name)}</strong><small>${recipient === 'all' ? 'Tous les écrans' : labels[recipient]}</small></span><button class="button ghost icon-only" data-action="remove-enemy" data-id="${id}" aria-label="Retirer ${escape(name)} (${recipient === 'all' ? 'tous les écrans' : labels[recipient]})">${icon('close')}</button></div>`).join('');
   replaceChanged(active, encounters.length ? entries : '<p>Aucun ennemi à l’écran.</p>');
   replaceChanged(gallery, (state?.enemyCatalog ?? []).map(({ id, name }) => {
-    const encounter = encounters.find(entry => entry.enemyId === id && entry.target === target);
-    const label = encounter ? 'Retirer de l’écran' : 'Faire apparaître';
-    return `<article class="enemy-card"><img src="${asset(`${id}.jpg`)}" alt="" loading="lazy"><div class="enemy-card-body"><h3>${escape(name)}</h3><button class="button small full" data-action="toggle-enemy" data-id="${id}" data-encounter-id="${encounter?.id ?? ''}" aria-label="${label} : ${escape(name)}">${icon(encounter ? 'close' : 'plus')}${label}</button></div></article>`;
+    const shown = encounters.filter(entry => entry.enemyId === id);
+    const encounter = shown.find(entry => entry.target === target);
+    const everywhere = !encounter && target !== 'all' && shown.some(entry => entry.target === 'all');
+    const label = encounter ? 'Retirer' : everywhere ? 'Déjà sur tous les écrans' : 'Faire apparaître';
+    const where = shown.map(entry => `<span class="enemy-where">${entry.target === 'all' ? 'Tous' : labels[entry.target]}</span>`).join('');
+    return `<article class="enemy-card${shown.length ? ' on-screen' : ''}"><img src="${asset(`${id}.jpg`)}" alt="" loading="lazy"><div class="enemy-card-body"><h3>${escape(name)}</h3>${where ? `<p class="enemy-places">${where}</p>` : ''}<button class="button small full${encounter ? ' remove' : ''}" data-action="toggle-enemy" data-id="${id}" data-encounter-id="${encounter?.id ?? ''}" aria-label="${label} : ${escape(name)}" ${everywhere ? 'disabled' : ''}>${icon(encounter || everywhere ? 'close' : 'plus')}${label}</button></div></article>`;
   }).join(''));
 }
 
@@ -446,6 +537,10 @@ function paintCharacters() {
     if (label && label.textContent !== value) label.textContent = value;
     const portrait = app.querySelector(`[data-character-portrait="${character.id}"]`);
     const src = portraitAsset(character);
+    const quick = app.querySelector(`[data-quick-stats="${character.id}"]`);
+    if (quick) replaceChanged(quick, quickStats(character));
+    const items = app.querySelector(`[data-cast-items="${character.id}"]`);
+    if (items) replaceChanged(items, (character.inventory ?? []).map(item => `<span class="cast-item" title="${escape(item.name)}"><img src="${asset(item.asset)}" alt="${escape(item.name)}">×${item.quantity}</span>`).join('') || '<span class="cast-empty">Inventaire vide</span>');
     if (!portrait) continue;
     if (portrait.src !== src) portrait.src = src;
     portrait.classList.toggle('custom-skin', Boolean(character.skinAsset));
@@ -480,6 +575,8 @@ function paintSheet() {
   const attributes = properties.slice(2).map(({ key, label, max }) => `<div class="attribute"><div class="attribute-label">${label}</div><strong>${stats[key]}</strong><small>/ ${max}</small></div>`).join('');
   const progression = `<div class="sheet-level"><span class="level-value" role="status">Niveau <strong>${level}</strong></span><button class="button small" data-action="level-up" ${level >= Number.MAX_SAFE_INTEGER ? 'disabled' : ''}>${icon('plus')}Monter d’un niveau</button></div>`;
   replaceChanged(sheet, `<h2 id="attributes-title">Statistiques</h2>${progression}<div class="vitals">${bars}</div><div class="attribute-grid">${attributes}</div>`);
+  const dock = app.querySelector('[data-dock-vitals]');
+  if (dock) replaceChanged(dock, properties.slice(0, 2).map(({ key, label, max, icon: glyph }) => `<span class="dock-vital ${key}" title="${label}">${icon(glyph)}<span class="dock-number"><span class="visually-hidden">${label} </span><strong>${stats[key]}</strong>/${max}</span><span class="meter" aria-hidden="true"><span style="width:${stats[key] * 100 / max}%"></span></span></span>`).join(''));
 }
 
 function paintInventory() {
@@ -535,6 +632,9 @@ function paintStage() {
       const mediaLink = new URL(scene.media.builtIn && scene.media.asset ? asset(scene.media.asset) : scene.media.url, api);
       if (scene.media.kind === 'image') {
         stage.innerHTML = `<img src="${escape(mediaLink.href)}" alt="${escape(scene.media.name)}">`;
+        stage.querySelector('img').addEventListener('error', () => {
+          if (stage.dataset.stamp === stageMode) stage.innerHTML = `<div class="standby"><strong>Image indisponible</strong><p>${escape(scene.media.name)} n’a pas pu être chargée. Recharge la page ou diffuse-la à nouveau.</p></div>`;
+        });
       } else {
         mediaLink.searchParams.set('scene', stamp);
         const poster = scene.media.poster ? ` poster="${asset(scene.media.poster)}"` : '';
@@ -567,6 +667,7 @@ function paintStage() {
 }
 
 function paint() {
+  paintLiveBar();
   paintConnection();
   paintStage();
   paintLibrary();
@@ -741,23 +842,28 @@ async function upload(file) {
   finally { uploading = false; progress.hidden = true; button.disabled = false; }
 }
 
+function stepper(input, label) {
+  const button = (delta, text) => `<button type="button" class="button small step" data-action="step" data-step="${delta}" aria-label="${text} : ${escape(label)}">${delta < 0 ? '−' : '+'}</button>`;
+  return `<span class="stepper">${button(-1, 'Retirer 1')}${input}${button(1, 'Ajouter 1')}</span>`;
+}
+
 function editSheet(id) {
   const character = state.characters.find(person => person.id === id);
   const dialog = app.querySelector('#edit-dialog');
   const outfit = character.outfit ?? 'service';
   const outfits = state.outfits ?? [{ id: 'service', name: 'Tenue de service' }, { id: 'survie', name: 'Tenue de survie' }];
   const owned = new Map((character.inventory ?? []).map(({ id, quantity }) => [id, quantity]));
-  const inventory = (state.inventoryCatalog ?? []).map(item => `<label class="inventory-item">
+  const inventory = (state.inventoryCatalog ?? []).map(item => `<div class="inventory-item">
     <img src="${asset(item.asset)}" alt="">
     <strong>${escape(item.name)}</strong>
-    <input type="number" name="item:${item.id}" inputmode="numeric" min="0" max="999" step="1" value="${owned.get(item.id) ?? 0}" aria-label="Quantité : ${escape(item.name)}" required>
-  </label>`).join('');
+    ${stepper(`<input type="number" name="item:${item.id}" inputmode="numeric" min="0" max="999" step="1" value="${owned.get(item.id) ?? 0}" aria-label="Quantité : ${escape(item.name)}" required>`, item.name)}
+  </div>`).join('');
   dialog.innerHTML = `<div class="panel-header"><h2 id="edit-title">${icon('edit')}Fiche de ${character.name}</h2><button class="button ghost small" data-action="close-edit" aria-label="Fermer">${icon('close')}</button></div>
     <form id="edit-form" class="dialog-body" data-id="${id}">
       <div class="skin-picker"><img src="${portraitAsset(character)}" alt="" data-skin-preview>
         <label>Skin du personnage<select name="outfit" data-original="${outfit}">${outfits.map(option => `<option value="${option.id}" ${outfit === option.id ? 'selected' : ''}>${escape(option.name)}</option>`).join('')}</select></label>
       </div>
-      <div class="edit-grid"><label>Niveau<input name="level" type="number" inputmode="numeric" min="1" max="${Number.MAX_SAFE_INTEGER}" step="1" value="${character.level ?? 1}" required></label>${properties.map(({ key, label, max }) => `<label>${label} <span>/ ${max}</span><input name="${key}" type="number" inputmode="numeric" min="0" max="${max}" step="1" value="${character.stats[key]}" required></label>`).join('')}</div>
+      <div class="edit-grid"><div class="field"><span>Niveau</span>${stepper(`<input name="level" type="number" inputmode="numeric" min="1" max="${Math.max(99, character.level ?? 1)}" step="1" value="${character.level ?? 1}" aria-label="Niveau" required>`, 'Niveau')}</div>${properties.map(({ key, label, max }) => `<div class="field"><span>${label} <small>/ ${max}</small></span>${stepper(`<input name="${key}" type="number" inputmode="numeric" min="0" max="${max}" step="1" value="${character.stats[key]}" aria-label="${label}" required>`, label)}</div>`).join('')}</div>
       <fieldset class="recovery-actions"><legend>Restauration immédiate</legend><div class="action-row"><button type="button" class="button small" data-action="restore" data-resource="health">${icon('heart')}Vitalité</button><button type="button" class="button small" data-action="restore" data-resource="nerve">${icon('pulse')}Sang-froid</button><button type="button" class="button small" data-action="restore" data-resource="both">Restaurer les deux</button></div></fieldset>
       ${inventory ? `<fieldset class="inventory-edit"><legend>Inventaire</legend><p>Indique combien d’exemplaires ce personnage possède. Mets 0 pour retirer un objet.</p><div class="inventory-list">${inventory}</div></fieldset>` : ''}
       <div class="dialog-actions"><button type="button" class="button" data-action="close-edit">Fermer</button><button type="submit" class="button primary">Enregistrer</button></div>
@@ -880,6 +986,14 @@ function sound() {
 const actions = {
   logout: leave,
   'story-retry': () => loadStory(app.querySelector('[data-story-content]')),
+  'open-tab': button => openMasterTab(button.dataset.id),
+  adjust: adjustStat,
+  step: button => {
+    const input = button.closest('.stepper').querySelector('input');
+    const next = Number(input.value || 0) + Number(button.dataset.step);
+    input.value = String(Math.min(Number(input.max), Math.max(Number(input.min), next)));
+  },
+  'clear-enemies': clearEnemies,
   pick: () => app.querySelector('#media-file').click(),
   broadcast: button => changeScene('show', button.dataset.id),
   stop: () => changeScene('stop'),
@@ -888,12 +1002,15 @@ const actions = {
   edit: button => editSheet(button.dataset.id),
   'close-edit': () => app.querySelector('#edit-dialog').close(),
   restore: restoreSheet,
-  'level-up': button => changeGame(button, '/api/level-up', { level: (state.character.level ?? 1) + 1 }, 'Niveau gagné.'),
+  'level-up': button => {
+    const level = (state.character.level ?? 1) + 1;
+    if (!confirm(`Passer au niveau ${level} ? Seul le MJ pourra revenir en arrière.`)) return;
+    return changeGame(button, '/api/level-up', { level }, `Bravo, tu passes au niveau ${level} !`);
+  },
   'toggle-enemy': button => {
     const { id: enemyId, encounterId } = button.dataset;
     if (encounterId) return changeGame(button, '/api/encounters', { action: 'remove', id: encounterId }, 'Ennemi retiré.');
-    const target = app.querySelector('#enemy-target').value;
-    return changeGame(button, '/api/encounters', { action: 'spawn', enemyId, target }, 'Ennemi à l’écran.');
+    return changeGame(button, '/api/encounters', { action: 'spawn', enemyId, target: enemyTarget() }, 'Ennemi à l’écran.');
   },
   'remove-enemy': button => changeGame(button, '/api/encounters', { action: 'remove', id: button.dataset.id }, 'Ennemi retiré.'),
   'play-intro': () => changeScene('show', 'intro'),
@@ -944,7 +1061,7 @@ app.addEventListener('change', event => {
     form.querySelector('[data-skin-preview]').src = portraitAsset({ id: form.dataset.id, outfit: value, skinAsset: selected?.asset });
   }
   if (event.target.matches('[data-chapter-volume]')) setChapterVolume(event.target);
-  if (event.target.id === 'enemy-target') paintEnemyDesk();
+  if (event.target.name === 'enemy-target') paintEnemyDesk();
   if (event.target.id !== 'media-file') return;
   upload(event.target.files[0]);
   event.target.value = '';
