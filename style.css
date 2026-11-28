@@ -147,6 +147,28 @@ button.cast-card:hover { border-color: var(--tint); }
 .media-help { font-size: .8rem; color: var(--muted); margin: 12px 3px 4px; line-height: 1.55; }
 .upload-state { font-size: .82rem; color: var(--accent); margin: 9px 3px 0; }
 
+.opening-panel { display: flex; align-items: center; gap: 1rem; margin-bottom: 15px; padding: 11px 14px; background: linear-gradient(103deg,#231829,#1a1322 65%); }
+.opening-thumb { width: 92px; aspect-ratio: 16/9; object-fit: cover; border: 1px solid #614362; border-radius: 6px; }
+.opening-heading { flex: 1 1 auto; }
+.opening-heading h2 { font-size: 1.65rem; }
+.opening-heading p { margin-top: .27rem; color: var(--muted); font-size: .83rem; }
+.opening-panel .action-row { justify-content: flex-end; }
+.gabriel-panel { display: grid; grid-template-columns: minmax(120px, .26fr) minmax(0, 1fr); gap: 0; margin-bottom: 15px; overflow: hidden; border-color: #705065; background: radial-gradient(ellipse at left top,#382133,var(--panel) 77%); }
+.gabriel-art { display: grid; place-items: center; padding: 9px; background: #110c15; border-right: 1px solid #583b52; }
+.gabriel-art img { width: 100%; max-height: 180px; object-fit: contain; }
+.gabriel-story { align-self: center; padding: 17px; min-width: 0; }
+.gabriel-story h2 { margin-bottom: .55rem; color: #f2c7db; }
+.gabriel-story p { color: #e9d5e6; font-size: .92rem; line-height: 1.5; }
+.gabriel-story .gabriel-help { color: var(--muted); font-size: .8rem; margin-top: .5rem; }
+.gabriel-story .gabriel-outcome { color: #f5deeb; font-weight: 650; }
+.gabriel-actions { margin-top: .8rem; }
+.gabriel-actions .button[aria-pressed="true"] { background: #dfa0f5; border-color: #edb6ff; color: #230e2e; }
+.gabriel-votes { display: flex; flex-wrap: wrap; gap: .5rem; margin: .8rem 0 0; }
+.gabriel-vote { flex: 1 1 113px; padding: .47rem .57rem; border: 1px solid #593d56; border-radius: 6px; background: #281a2b; }
+.gabriel-vote dt, .gabriel-vote dd { font-size: .8rem; }
+.gabriel-vote dt { color: #f2c7db; font-weight: 650; }
+.gabriel-vote dd { margin: .25rem 0 0; color: var(--muted); }
+
 .player-grid { grid-template-columns: minmax(0, 1.46fr) minmax(295px, 1fr); align-items: start; }
 .player-updates { display: grid; gap: 14px; min-width: 0; }
 .sheet { display: grid; grid-template-columns: minmax(130px, .72fr) minmax(200px, 1.2fr); gap: 1.1rem; padding: 13px; }
@@ -222,7 +244,11 @@ dialog::backdrop { background: #08060cc5; }
 .projection-bar .brand-name { font-size: 1.16rem; }
 .projection-bar .brand-tag { display: none; }
 .projection-content { display: grid; grid-template-columns: minmax(0,1fr); min-height: 0; }
-.projection-content.with-threats { grid-template-columns: minmax(0,2fr) minmax(220px,1fr); }
+.projection-content.with-events { grid-template-columns: minmax(0,2fr) minmax(220px,1fr); }
+.projection-side { display: grid; align-content: start; min-height: 0; overflow: auto; }
+.projection-side .gabriel-panel { display: block; margin: 0; border-radius: 0; border-width: 0 0 1px 1px; }
+.projection-side .gabriel-art { border-right: 0; border-bottom: 1px solid #583b52; }
+.projection-side .gabriel-art img { max-height: 34dvh; }
 .projection-content .threat-panel { border-radius: 0; border-width: 0 0 0 1px; }
 .projection-content .threat-card:only-child img { max-height: 64dvh; }
 .projection-stage { display: grid; place-items: center; min-height: 0; position: relative; overflow: hidden; }
@@ -270,8 +296,16 @@ dialog::backdrop { background: #08060cc5; }
   .target-label { margin-left: 0; }
   .enemy-header h2 { width: 100%; }
   .enemy-gallery { grid-template-columns: repeat(auto-fill,minmax(128px,1fr)); padding: 10px; }
-  .projection-content.with-threats { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) minmax(110px,41%); }
+  .opening-panel { flex-wrap: wrap; }
+  .opening-panel .action-row { justify-content: flex-start; }
+  .gabriel-panel { grid-template-columns: minmax(76px,.35fr) minmax(0,1fr); }
+  .gabriel-story { padding: 12px; }
+  .gabriel-story h2 { font-size: 1.65rem; }
+  .projection-content.with-events { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) minmax(110px,41%); }
   .projection-content .threat-panel { border-width: 1px 0 0; }
+  .projection-side .gabriel-panel { display: grid; border-width: 1px 0 0; }
+  .projection-side .gabriel-art { border-right: 1px solid #583b52; border-bottom: 0; }
+  .projection-side .gabriel-art img { max-height: 23dvh; }
   .projection-content .threat-card:only-child img { max-height: 26dvh; }
   .sheet { grid-template-columns: minmax(95px,.77fr) minmax(160px,1.2fr); gap: .75rem; }
   .sheet-art img { max-height: 370px; }

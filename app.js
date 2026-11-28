@@ -10,6 +10,7 @@ const roomCharacters = [
   { id: 'dylan', name: 'Dylan', job: 'Agent de service hospitalier' },
   { id: 'johane', name: 'Johane', job: 'Aide-soignante' },
 ];
+const gabrielChoices = { save: 'Sauver Gabriel', leave: 'Laisser Gabriel' };
 const properties = [
   { key: 'health', label: 'Vitalité', max: 20, icon: 'heart' },
   { key: 'nerve', label: 'Sang-froid', max: 20, icon: 'pulse' },
@@ -57,6 +58,7 @@ let acceptedNumber = 0;
 let toastTimer;
 let uploading = false;
 let sceneBusy = false;
+let gabrielBusy = false;
 let soundEnabled = false;
 let videoNeedsPlay = false;
 let updateAt = performance.now();
@@ -172,9 +174,25 @@ function threatPanel() {
   </section>`;
 }
 
+function openingPanel() {
+  return `<section class="panel opening-panel" aria-labelledby="opening-title">
+    <img class="opening-thumb" src="${asset('intro-poster.jpg')}" alt="">
+    <div class="opening-heading"><h2 id="opening-title">Ouverture de la partie</h2><p>L’intro, puis le choix de Gabriel.</p></div>
+    <div class="action-row"><button class="button primary" data-action="play-intro">${icon('play')}Lancer l’intro</button><button class="button" data-action="gabriel" data-step="open">Ouvrir le choix de Gabriel</button></div>
+  </section>`;
+}
+
+function gabrielPanel() {
+  return `<section class="panel gabriel-panel" aria-labelledby="gabriel-title" hidden>
+    <div class="gabriel-art"><img src="${asset('gabriel.jpg')}" alt="Gabriel, un bébé emmailloté"></div>
+    <div class="gabriel-story"><h2 id="gabriel-title">Le choix de Gabriel</h2><div data-gabriel aria-live="polite"></div></div>
+  </section>`;
+}
+
 function master() {
   return `${header('Maître du jeu', 'shield')}<main class="container">
     <div class="intro"><div><div class="eyebrow">Espace maître du jeu</div><h1>Régie de la partie</h1><p>Gère les fiches et choisis ce qui apparaît sur les écrans.</p></div><div class="action-row"><a class="button" href="#bestiaire">${icon('alert')}Bestiaire</a>${projectionLink('Ouvrir le projecteur')}</div></div>
+    ${openingPanel()}${gabrielPanel()}
     <div class="dashboard-grid">${program()}
       <section class="panel" aria-labelledby="media-title">
         <div class="panel-header media-header"><h2 id="media-title">${icon('folder')}Médiathèque</h2><button class="button small primary" data-action="pick">${icon('plus')} Importer</button><input id="media-file" type="file" accept=".jpg,.jpeg,.png,.webp,.gif,.mp4,.webm,.ogv" hidden></div>
@@ -189,6 +207,7 @@ function player() {
   const { id, name, job } = state.character;
   return `${header(name, 'user')}<main class="container">
     <div class="intro"><div><div class="eyebrow">Fiche de personnage</div><h1>${name}</h1><p>${job}</p></div></div>
+    ${gabrielPanel()}
     <div class="dashboard-grid player-grid">
       <section class="panel sheet ${id}" aria-labelledby="attributes-title"><div class="sheet-art"><img src="${asset(`${id}.jpg`)}" alt="Portrait de ${name}"></div><div class="sheet-stats" data-sheet></div></section>
       <div class="player-updates">${threatPanel()}${program()}</div>
@@ -199,7 +218,7 @@ function player() {
 function projector() {
   return `<main class="projection" aria-label="Écran de projection">
     <header class="projection-bar">${brand()}<div class="top-actions">${statusMarkup()}<button class="button small" data-action="fullscreen" aria-label="Plein écran">${icon('expand')}<span class="projection-label">Plein écran</span></button></div></header>
-    <div class="projection-content"><div class="projection-stage" data-stage>${standby()}</div>${threatPanel()}</div>
+    <div class="projection-content"><div class="projection-stage" data-stage>${standby()}</div><aside class="projection-side" hidden>${gabrielPanel()}${threatPanel()}</aside></div>
   </main>`;
 }
 
@@ -241,7 +260,8 @@ function paintLibrary() {
   if (!list || !state?.catalog) return;
   replaceChanged(list, state.catalog.map(item => {
     const active = state.scene?.id === item.id;
-    const thumbnail = item.builtIn ? `<img src="${asset('service-neuro.jpg')}" alt="">` : icon(item.kind);
+    const preview = item.poster ?? (item.kind === 'image' && item.builtIn ? item.asset ?? 'service-neuro.jpg' : null);
+    const thumbnail = preview ? `<img src="${asset(preview)}" alt="">` : icon(item.kind);
     const label = active ? 'Relancer' : 'Diffuser';
     return `<div class="media-item${active ? ' active' : ''}"><div class="media-thumbnail">${thumbnail}</div><div class="media-copy"><strong>${escape(item.name)}</strong><span>${item.kind === 'video' ? 'Vidéo' : 'Image'}${active ? ' · En diffusion' : ''}</span></div><button class="button small${active ? '' : ' primary'}" data-action="broadcast" data-id="${item.id}" aria-label="${label} ${escape(item.name)}">${icon('play')}${label}</button></div>`;
   }).join(''));
@@ -267,8 +287,32 @@ function paintThreats() {
   if (!gallery) return;
   const enemies = new Map((state?.encounters ?? []).map(enemy => [enemy.enemyId, enemy]));
   gallery.closest('.threat-panel').hidden = enemies.size === 0;
-  gallery.closest('.projection-content')?.classList.toggle('with-threats', enemies.size > 0);
   replaceChanged(gallery, [...enemies.values()].map(({ enemyId, name }) => `<figure class="threat-card"><img src="${asset(`${enemyId}.jpg`)}" alt=""><figcaption>${escape(name)}</figcaption></figure>`).join(''));
+}
+
+function paintGabriel() {
+  const area = app.querySelector('[data-gabriel]');
+  if (!area) return;
+  const round = state?.gabriel;
+  const openButton = app.querySelector('[data-action="gabriel"][data-step="open"]');
+  if (openButton) openButton.hidden = Boolean(round?.visible);
+  area.closest('.gabriel-panel').hidden = !round?.visible;
+  if (!round?.visible) return;
+  const decision = round.outcome === 'save' ? 'Le groupe a choisi de sauver Gabriel.' : 'Le groupe a choisi de laisser Gabriel sur place.';
+  const content = round.outcome ? `<p class="gabriel-outcome" role="status">${decision}</p>` : '<p>Gabriel dort encore, emmailloté. Allez-vous le sauver ou le laisser sur place ?</p>';
+  const hideButton = '<button class="button small" data-action="gabriel" data-id="hide" data-step="hide">Masquer</button>';
+  if (view === 'mj') {
+    const votes = roomCharacters.map(({ id, name }) => `<div class="gabriel-vote"><dt>${name}</dt><dd>${gabrielChoices[round.votes[id]] ?? 'En attente'}</dd></div>`).join('');
+    const controls = Object.entries(gabrielChoices).map(([choice, label]) => `<button class="button small" data-action="gabriel" data-id="${choice}" data-step="resolve" data-choice="${choice}">Valider « ${label} »</button>`).join('');
+    replaceChanged(area, `${content}<dl class="gabriel-votes">${votes}</dl><div class="action-row gabriel-actions">${round.outcome ? '' : controls}${hideButton}</div>`);
+  } else if (view === 'player' && !round.outcome) {
+    const buttons = Object.entries(gabrielChoices).map(([choice, label]) => `<button class="button" data-action="gabriel" data-id="${choice}" data-step="vote" data-choice="${choice}" aria-pressed="${round.vote === choice}">${label}</button>`).join('');
+    let status = '<p class="gabriel-help">Choisis l’une des deux options.</p>';
+    if (round.vote) status = `<p class="gabriel-help">Ton choix est enregistré. Tu peux encore le modifier.</p>`;
+    replaceChanged(area, `${content}<div class="action-row gabriel-actions">${buttons}</div>${status}`);
+  } else {
+    replaceChanged(area, content);
+  }
 }
 
 function paintCharacterLevels() {
@@ -327,9 +371,10 @@ function paintStage() {
     if (!scene) stage.innerHTML = standby();
     else if (scene.media.kind === 'image') stage.innerHTML = `<img src="${escape(new URL(scene.media.url, api).href)}" alt="${escape(scene.media.name)}">`;
     else {
-      const mediaLink = new URL(scene.media.url, api);
+      const mediaLink = new URL(scene.media.builtIn && scene.media.asset ? asset(scene.media.asset) : scene.media.url, api);
       mediaLink.searchParams.set('scene', stamp);
-      stage.innerHTML = `<video playsinline preload="auto" data-revision="${stamp}" src="${escape(mediaLink.href)}" aria-label="${escape(scene.media.name)}"></video><button class="button small sound" data-action="sound"></button>`;
+      const poster = scene.media.poster ? ` poster="${asset(scene.media.poster)}"` : '';
+      stage.innerHTML = `<video playsinline preload="auto" data-revision="${stamp}" src="${escape(mediaLink.href)}"${poster} aria-label="${escape(scene.media.name)}"></video><button class="button small sound" data-action="sound"></button>`;
       const video = stage.querySelector('video');
       video.muted = !soundEnabled;
       video.addEventListener('loadedmetadata', () => syncVideo(video));
@@ -362,6 +407,12 @@ function paint() {
   paintLibrary();
   paintEnemyDesk();
   paintThreats();
+  paintGabriel();
+  const side = app.querySelector('.projection-side');
+  if (side) {
+    side.hidden = !side.querySelector('section:not([hidden])');
+    side.parentElement.classList.toggle('with-events', !side.hidden);
+  }
   paintCharacterLevels();
   paintSheet();
 }
@@ -571,6 +622,19 @@ async function changeGame(button, path, data, message) {
   } finally { button.disabled = false; }
 }
 
+async function changeGabriel(button) {
+  if (gabrielBusy) return;
+  const action = button.dataset.step;
+  const id = state?.gabriel?.id;
+  const choice = button.dataset.choice;
+  const messages = { open: 'Le choix de Gabriel est ouvert.', vote: 'Ton choix a été enregistré.', resolve: 'La décision a été annoncée.', hide: 'La scène de Gabriel a été masquée.' };
+  gabrielBusy = true;
+  try {
+    const path = action === 'vote' ? '/api/gabriel/vote' : '/api/gabriel';
+    await changeGame(button, path, { action, id, choice }, messages[action]);
+  } finally { gabrielBusy = false; }
+}
+
 function sound() {
   const video = app.querySelector('[data-stage] video');
   if (!video) return;
@@ -594,6 +658,8 @@ const actions = {
   'level-up': button => changeGame(button, '/api/level-up', { level: (state.character.level ?? 1) + 1 }, 'Niveau gagné.'),
   'spawn-enemy': button => changeGame(button, '/api/encounters', { action: 'spawn', enemyId: button.dataset.id, target: app.querySelector('#enemy-target').value }, 'Ennemi à l’écran.'),
   'remove-enemy': button => changeGame(button, '/api/encounters', { action: 'remove', id: button.dataset.id }, 'Ennemi retiré.'),
+  'play-intro': () => changeScene('show', 'intro'),
+  gabriel: changeGabriel,
   sound,
   fullscreen: async () => {
     try { await app.querySelector('.projection').requestFullscreen(); }
