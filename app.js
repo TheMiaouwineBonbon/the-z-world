@@ -41,6 +41,7 @@ const drawings = {
   sound: '<path d="M11 5 6 9H3v6h3l5 4zM15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/>',
   mute: '<path d="M11 5 6 9H3v6h3l5 4zM16 10l5 5m0-5-5 5"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  alert: '<path d="M10.3 4.4 2.6 18a1.8 1.8 0 0 0 1.6 2.7h15.6a1.8 1.8 0 0 0 1.6-2.7L13.7 4.4a1.9 1.9 0 0 0-3.4 0Z"/><path d="M12 9v4m0 3.5h.01"/>',
 };
 const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${drawings[name]}</svg>`;
 const escape = value => String(value).replace(/[&<>"']/g, letter => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[letter]);
@@ -108,7 +109,7 @@ function header(account, roleIcon) {
 
 function roster(editable = false) {
   const cast = roomCharacters.map(person => {
-    const body = `<img src="${asset(`${person.id}.jpg`)}" alt=""><strong>${person.name}</strong><span class="job">${person.job}</span>${editable ? `<span class="cast-action">${icon('edit')}Modifier la fiche</span>` : ''}`;
+    const body = `<img src="${asset(`${person.id}.jpg`)}" alt=""><strong>${person.name}</strong><span class="job">${person.job}</span>${editable ? `<span class="cast-level" data-character-level="${person.id}"></span><span class="cast-action">${icon('edit')}Modifier la fiche</span>` : ''}`;
     return editable
       ? `<button class="cast-card ${person.id}" data-action="edit" data-id="${person.id}">${body}</button>`
       : `<article class="cast-card ${person.id}">${body}</article>`;
@@ -153,16 +154,34 @@ function program() {
   </section>`;
 }
 
+function enemyDesk() {
+  return `<section id="bestiaire" class="panel enemy-desk" aria-labelledby="enemy-title">
+    <div class="panel-header enemy-header"><h2 id="enemy-title">${icon('alert')}Bestiaire</h2>
+      <label class="target-label" for="enemy-target">Écrans ciblés</label>
+      <select id="enemy-target"><option value="all">Tous les joueurs et le projecteur</option>${roomCharacters.map(person => `<option value="${person.id}">${person.name}</option>`).join('')}</select>
+    </div>
+    <div class="active-enemies" data-active-enemies></div>
+    <div class="enemy-gallery" data-enemy-gallery></div>
+  </section>`;
+}
+
+function threatPanel() {
+  return `<section class="panel threat-panel" aria-labelledby="threat-title" hidden>
+    <div class="panel-header"><h2 id="threat-title">${icon('alert')}Ennemis à l’écran</h2></div>
+    <div class="threat-gallery" data-threats role="status"></div>
+  </section>`;
+}
+
 function master() {
   return `${header('Maître du jeu', 'shield')}<main class="container">
-    <div class="intro"><div><div class="eyebrow">Espace maître du jeu</div><h1>Régie de la partie</h1><p>Gère les fiches et choisis ce qui apparaît sur les écrans.</p></div>${projectionLink('Ouvrir le projecteur')}</div>
+    <div class="intro"><div><div class="eyebrow">Espace maître du jeu</div><h1>Régie de la partie</h1><p>Gère les fiches et choisis ce qui apparaît sur les écrans.</p></div><div class="action-row"><a class="button" href="#bestiaire">${icon('alert')}Bestiaire</a>${projectionLink('Ouvrir le projecteur')}</div></div>
     <div class="dashboard-grid">${program()}
       <section class="panel" aria-labelledby="media-title">
         <div class="panel-header media-header"><h2 id="media-title">${icon('folder')}Médiathèque</h2><button class="button small primary" data-action="pick">${icon('plus')} Importer</button><input id="media-file" type="file" accept=".jpg,.jpeg,.png,.webp,.gif,.mp4,.webm,.ogv" hidden></div>
         <div class="media-library"><div class="media-list" id="media-list"></div><p id="upload-state" class="upload-state" role="status" hidden></p><p class="media-help">Images JPG, PNG, WEBP ou GIF et vidéos MP4, WEBM ou OGV. 50 Mo par fichier.</p></div>
       </section>
     </div>
-    ${roster(true)}<dialog id="edit-dialog" class="panel" aria-labelledby="edit-title"></dialog>
+    ${roster(true)}${enemyDesk()}<dialog id="edit-dialog" class="panel" aria-labelledby="edit-title"></dialog>
   </main>`;
 }
 
@@ -172,7 +191,7 @@ function player() {
     <div class="intro"><div><div class="eyebrow">Fiche de personnage</div><h1>${name}</h1><p>${job}</p></div></div>
     <div class="dashboard-grid player-grid">
       <section class="panel sheet ${id}" aria-labelledby="attributes-title"><div class="sheet-art"><img src="${asset(`${id}.jpg`)}" alt="Portrait de ${name}"></div><div class="sheet-stats" data-sheet></div></section>
-      ${program()}
+      <div class="player-updates">${threatPanel()}${program()}</div>
     </div>
   </main>`;
 }
@@ -180,7 +199,7 @@ function player() {
 function projector() {
   return `<main class="projection" aria-label="Écran de projection">
     <header class="projection-bar">${brand()}<div class="top-actions">${statusMarkup()}<button class="button small" data-action="fullscreen" aria-label="Plein écran">${icon('expand')}<span class="projection-label">Plein écran</span></button></div></header>
-    <div class="projection-stage" data-stage>${standby()}</div>
+    <div class="projection-content"><div class="projection-stage" data-stage>${standby()}</div>${threatPanel()}</div>
   </main>`;
 }
 
@@ -228,13 +247,46 @@ function paintLibrary() {
   }).join(''));
 }
 
+function paintEnemyDesk() {
+  const gallery = app.querySelector('[data-enemy-gallery]');
+  if (!gallery) return;
+  const target = app.querySelector('#enemy-target').value;
+  const encounters = state?.encounters ?? [];
+  const active = app.querySelector('[data-active-enemies]');
+  const labels = Object.fromEntries(roomCharacters.map(person => [person.id, person.name]));
+  const entries = encounters.map(({ id, name, target: recipient }) => `<div class="active-enemy"><span><strong>${escape(name)}</strong><small>${recipient === 'all' ? 'Tous les écrans' : labels[recipient]}</small></span><button class="button ghost icon-only" data-action="remove-enemy" data-id="${id}" aria-label="Retirer ${escape(name)} (${recipient === 'all' ? 'tous les écrans' : labels[recipient]})">${icon('close')}</button></div>`).join('');
+  replaceChanged(active, encounters.length ? entries : '<p>Aucun ennemi à l’écran.</p>');
+  replaceChanged(gallery, (state?.enemyCatalog ?? []).map(({ id, name }) => {
+    const visible = encounters.some(entry => entry.enemyId === id && entry.target === target);
+    return `<article class="enemy-card"><img src="${asset(`${id}.jpg`)}" alt="" loading="lazy"><div class="enemy-card-body"><h3>${escape(name)}</h3><button class="button small full" data-action="spawn-enemy" data-id="${id}" aria-label="Faire apparaître ${escape(name)}" ${visible ? 'disabled' : ''}>${visible ? 'À l’écran' : `${icon('plus')}Faire apparaître`}</button></div></article>`;
+  }).join(''));
+}
+
+function paintThreats() {
+  const gallery = app.querySelector('[data-threats]');
+  if (!gallery) return;
+  const enemies = new Map((state?.encounters ?? []).map(enemy => [enemy.enemyId, enemy]));
+  gallery.closest('.threat-panel').hidden = enemies.size === 0;
+  gallery.closest('.projection-content')?.classList.toggle('with-threats', enemies.size > 0);
+  replaceChanged(gallery, [...enemies.values()].map(({ enemyId, name }) => `<figure class="threat-card"><img src="${asset(`${enemyId}.jpg`)}" alt=""><figcaption>${escape(name)}</figcaption></figure>`).join(''));
+}
+
+function paintCharacterLevels() {
+  for (const character of state?.characters ?? []) {
+    const label = app.querySelector(`[data-character-level="${character.id}"]`);
+    const value = `Niveau ${character.level ?? 1}`;
+    if (label && label.textContent !== value) label.textContent = value;
+  }
+}
+
 function paintSheet() {
   const sheet = app.querySelector('[data-sheet]');
   if (!sheet || !state?.character) return;
-  const stats = state.character.stats;
+  const { stats, level = 1 } = state.character;
   const bars = properties.slice(0, 2).map(({ key, label, max, icon: glyph }) => `<div class="vital"><div class="vital-label"><span>${icon(glyph)} ${label}</span><strong>${stats[key]} / ${max}</strong></div><div class="meter" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${stats[key]}"><span style="width:${stats[key] * 100 / max}%"></span></div></div>`).join('');
   const attributes = properties.slice(2).map(({ key, label, max }) => `<div class="attribute"><div class="attribute-label">${label}</div><strong>${stats[key]}</strong><small>/ ${max}</small></div>`).join('');
-  replaceChanged(sheet, `<h2 id="attributes-title">Statistiques</h2><div class="vitals">${bars}</div><div class="attribute-grid">${attributes}</div>`);
+  const progression = `<div class="sheet-level"><span class="level-value" role="status">Niveau <strong>${level}</strong></span><button class="button small" data-action="level-up" ${level >= Number.MAX_SAFE_INTEGER ? 'disabled' : ''}>${icon('plus')}Monter d’un niveau</button></div>`;
+  replaceChanged(sheet, `<h2 id="attributes-title">Statistiques</h2>${progression}<div class="vitals">${bars}</div><div class="attribute-grid">${attributes}</div>`);
 }
 
 function syncVideo(video) {
@@ -308,6 +360,9 @@ function paint() {
   paintConnection();
   paintStage();
   paintLibrary();
+  paintEnemyDesk();
+  paintThreats();
+  paintCharacterLevels();
   paintSheet();
 }
 
@@ -450,23 +505,70 @@ async function upload(file) {
 function editSheet(id) {
   const character = state.characters.find(person => person.id === id);
   const dialog = app.querySelector('#edit-dialog');
-  dialog.innerHTML = `<div class="panel-header"><h2 id="edit-title">${icon('edit')}Fiche de ${character.name}</h2><button class="button ghost small" data-action="close-edit" aria-label="Fermer">${icon('close')}</button></div><form id="edit-form" class="dialog-body" data-id="${id}"><p>Les changements apparaissent sur la fiche du joueur.</p><div class="edit-grid">${properties.map(({ key, label, max }) => `<label>${label} <span>/ ${max}</span><input name="${key}" type="number" inputmode="numeric" min="0" max="${max}" step="1" value="${character.stats[key]}" required></label>`).join('')}</div><div class="dialog-actions"><button type="button" class="button" data-action="close-edit">Annuler</button><button type="submit" class="button primary">Enregistrer</button></div></form>`;
+  dialog.innerHTML = `<div class="panel-header"><h2 id="edit-title">${icon('edit')}Fiche de ${character.name}</h2><button class="button ghost small" data-action="close-edit" aria-label="Fermer">${icon('close')}</button></div>
+    <form id="edit-form" class="dialog-body" data-id="${id}">
+      <div class="edit-grid"><label class="edit-level">Niveau<input name="level" type="number" inputmode="numeric" min="1" max="${Number.MAX_SAFE_INTEGER}" step="1" value="${character.level ?? 1}" required></label>${properties.map(({ key, label, max }) => `<label>${label} <span>/ ${max}</span><input name="${key}" type="number" inputmode="numeric" min="0" max="${max}" step="1" value="${character.stats[key]}" required></label>`).join('')}</div>
+      <fieldset class="recovery-actions"><legend>Restauration immédiate</legend><div class="action-row"><button type="button" class="button small" data-action="restore" data-resource="health">${icon('heart')}Vitalité</button><button type="button" class="button small" data-action="restore" data-resource="nerve">${icon('pulse')}Sang-froid</button><button type="button" class="button small" data-action="restore" data-resource="both">Restaurer les deux</button></div></fieldset>
+      <div class="dialog-actions"><button type="button" class="button" data-action="close-edit">Fermer</button><button type="submit" class="button primary">Enregistrer</button></div>
+    </form>`;
   dialog.showModal();
 }
 
 async function saveSheet(form) {
-  const stats = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, Number(value)]));
+  if (form.dataset.pending) return;
+  const changes = [...new FormData(form)].filter(([key, value]) => value !== form.elements.namedItem(key).defaultValue);
+  if (!changes.length) { form.closest('dialog').close(); return; }
+  const stats = Object.fromEntries(changes.filter(([key]) => key !== 'level').map(([key, value]) => [key, Number(value)]));
+  const level = changes.find(([key]) => key === 'level')?.[1];
   const button = form.querySelector('[type="submit"]');
+  form.dataset.pending = 'true';
   button.disabled = true;
   const requestedToken = token;
   try {
-    const next = await post(`/api/characters/${form.dataset.id}`, { stats });
+    const next = await post(`/api/characters/${form.dataset.id}`, { stats, level: level === undefined ? undefined : Number(level) });
     if (requestedToken !== token) return;
     applyState(next, ++refreshNumber);
     form.closest('dialog').close();
     toast('La fiche a été mise à jour.');
   } catch (error) { toast(error.message, true); }
-  finally { button.disabled = false; }
+  finally { delete form.dataset.pending; button.disabled = false; }
+}
+
+async function restoreSheet(button) {
+  const form = button.form;
+  if (form.dataset.pending) return;
+  const resource = button.dataset.resource;
+  form.dataset.pending = 'true';
+  button.disabled = true;
+  const requestedToken = token;
+  try {
+    const next = await post(`/api/characters/${form.dataset.id}/restore`, { resource });
+    if (requestedToken !== token) return;
+    applyState(next, ++refreshNumber);
+    const character = next.characters.find(person => person.id === form.dataset.id);
+    const keys = resource === 'both' ? ['health', 'nerve'] : [resource];
+    for (const key of keys) {
+      const input = form.elements.namedItem(key);
+      input.defaultValue = input.value = String(character.stats[key]);
+    }
+    toast(resource === 'both' ? 'Vitalité et sang-froid restaurés.' : resource === 'health' ? 'Vitalité restaurée.' : 'Sang-froid restauré.');
+  } catch (error) { toast(error.message, true); }
+  finally { delete form.dataset.pending; button.disabled = false; }
+}
+
+async function changeGame(button, path, data, message) {
+  button.disabled = true;
+  const requestedToken = token;
+  try {
+    const next = await post(path, data);
+    if (requestedToken !== token) return;
+    button.disabled = false;
+    applyState(next, ++refreshNumber);
+    toast(message);
+  } catch (error) {
+    toast(error.message, true);
+    if (error.status === 409) await refresh();
+  } finally { button.disabled = false; }
 }
 
 function sound() {
@@ -488,6 +590,10 @@ const actions = {
   resume: () => changeScene('resume'),
   edit: button => editSheet(button.dataset.id),
   'close-edit': () => app.querySelector('#edit-dialog').close(),
+  restore: restoreSheet,
+  'level-up': button => changeGame(button, '/api/level-up', { level: (state.character.level ?? 1) + 1 }, 'Niveau gagné.'),
+  'spawn-enemy': button => changeGame(button, '/api/encounters', { action: 'spawn', enemyId: button.dataset.id, target: app.querySelector('#enemy-target').value }, 'Ennemi à l’écran.'),
+  'remove-enemy': button => changeGame(button, '/api/encounters', { action: 'remove', id: button.dataset.id }, 'Ennemi retiré.'),
   sound,
   fullscreen: async () => {
     try { await app.querySelector('.projection').requestFullscreen(); }
@@ -504,6 +610,7 @@ app.addEventListener('input', event => {
   app.querySelector('#login-error').textContent = '';
 });
 app.addEventListener('change', event => {
+  if (event.target.id === 'enemy-target') paintEnemyDesk();
   if (event.target.id !== 'media-file') return;
   upload(event.target.files[0]);
   event.target.value = '';
