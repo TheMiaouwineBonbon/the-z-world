@@ -1,0 +1,523 @@
+const app = document.querySelector('#app');
+const notice = document.querySelector('#notice');
+const root = new URL('./', import.meta.url);
+const api = new URL(document.querySelector('meta[name="z-world-api"]')?.content || root);
+const onPages = root.origin !== api.origin;
+const projection = /^\/projection\/?$/.test(location.pathname) || new URLSearchParams(location.search).get('view') === 'projection';
+const asset = filename => new URL(`assets/${filename}`, root).href;
+const roomCharacters = [
+  { id: 'marine', name: 'Marine', job: 'Infirmière' },
+  { id: 'dylan', name: 'Dylan', job: 'Agent de service hospitalier' },
+  { id: 'johane', name: 'Johane', job: 'Aide-soignante' },
+];
+const properties = [
+  { key: 'health', label: 'Vitalité', max: 20, icon: 'heart' },
+  { key: 'nerve', label: 'Sang-froid', max: 20, icon: 'pulse' },
+  { key: 'force', label: 'Force', max: 10 },
+  { key: 'agility', label: 'Agilité', max: 10 },
+  { key: 'perception', label: 'Perception', max: 10 },
+  { key: 'technique', label: 'Technique', max: 10 },
+];
+const drawings = {
+  monitor: '<rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
+  key: '<circle cx="7.5" cy="15.5" r="4"/><path d="m10.4 12.6 9.1-9.1M16 7l3 3m-1.4-4.6 3 3"/>',
+  login: '<path d="M11 4h7a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-7m-7-8h11m-4-4 4 4-4 4"/>',
+  logout: '<path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m4-4 4-4-4-4m4 4H8"/>',
+  map: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zm6-3v15m6-12v15"/>',
+  group: '<path d="M3 20v-2a4 4 0 0 1 4-4h5a4 4 0 0 1 4 4v2m2-6a4 4 0 0 1 3 4v2M16 4a4 4 0 0 1 0 8"/><circle cx="9.5" cy="8" r="4"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"/>',
+  shield: '<path d="M12 22c5-2.4 8-5 8-10V5l-8-3-8 3v7c0 5 3 7.6 8 10Z"/><path d="m9 12 2 2 4-4"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m3 17 4.5-4.5 4 4 4.5-5L21 17"/>',
+  video: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 9 5 3-5 3z"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  play: '<path d="m8 5 12 7-12 7z"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
+  pause: '<path d="M9 5v14m6-14v14"/>',
+  edit: '<path d="m14 6 4 4m-2-6a2.8 2.8 0 0 1 4 4L9 19l-5 1 1-5Z"/>',
+  heart: '<path d="M20 6a5 5 0 0 0-8 1 5 5 0 0 0-8-1c-2 2-2 5 .3 7.5L12 21l7.7-7.5C22 11 22 8 20 6Z"/>',
+  pulse: '<path d="M2 12h4l3-6 4 13 3-7h6"/>',
+  expand: '<path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/>',
+  sound: '<path d="M11 5 6 9H3v6h3l5 4zM15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/>',
+  mute: '<path d="M11 5 6 9H3v6h3l5 4zM16 10l5 5m0-5-5 5"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+};
+const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${drawings[name]}</svg>`;
+const escape = value => String(value).replace(/[&<>"']/g, letter => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[letter]);
+
+let token = null;
+let invite = null;
+let screenAccess = null;
+let view = null;
+let state = null;
+let online = null;
+let refreshNumber = 0;
+let acceptedNumber = 0;
+let toastTimer;
+let uploading = false;
+let sceneBusy = false;
+let soundEnabled = false;
+let videoNeedsPlay = false;
+let updateAt = performance.now();
+
+function remember(newToken) {
+  token = newToken;
+  try {
+    if (token) sessionStorage.setItem('the-z-world-account', token);
+    else sessionStorage.removeItem('the-z-world-account');
+  } catch {}
+}
+
+function readAccess() {
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  const valid = value => /^[a-f0-9]{48}$/.test(value ?? '');
+  if (valid(fragment.get('invite'))) invite = fragment.get('invite');
+  if (valid(fragment.get('screen'))) screenAccess = fragment.get('screen');
+  if (invite || screenAccess) history.replaceState(null, '', location.pathname + location.search);
+  try {
+    if (invite) {
+      sessionStorage.setItem('the-z-world-invite', invite);
+      remember(null);
+    } else if (!projection) {
+      invite = sessionStorage.getItem('the-z-world-invite');
+      token = sessionStorage.getItem('the-z-world-account');
+    }
+    if (screenAccess) sessionStorage.setItem('the-z-world-screen', screenAccess);
+    else if (projection) screenAccess = sessionStorage.getItem('the-z-world-screen');
+  } catch {}
+}
+
+function brand() {
+  return `<a class="brand" href="${root.href}" aria-label="The Z World, accueil"><img src="${asset('logo.svg')}" alt=""><span><span class="brand-name">THE Z WORLD</span><span class="brand-tag">TABLE DE JEU DE RÔLE</span></span></a>`;
+}
+
+function projectionLink(label = 'Projection') {
+  const url = new URL(onPages ? '?view=projection' : 'projection', root);
+  if (state?.screenInvite) url.hash = new URLSearchParams({ screen: state.screenInvite });
+  return `<a class="button" href="${url.href}" data-projection-link target="_blank" rel="noopener" aria-label="${label}">${icon('monitor')}<span class="projection-label">${label}</span></a>`;
+}
+
+function statusMarkup() {
+  return '<span class="signal waiting" data-connection role="status">Connexion…</span>';
+}
+
+function header(account, roleIcon) {
+  const accountMarkup = account ? `<span class="account-chip">${icon(roleIcon)}${escape(account)}</span><button class="button ghost icon-only" data-action="logout" aria-label="Se déconnecter" title="Se déconnecter">${icon('logout')}</button>` : '';
+  return `<header class="topbar"><div class="container topbar-inner">${brand()}<div class="top-actions">${statusMarkup()}<span class="top-separator" aria-hidden="true"></span>${roleIcon === 'shield' ? '' : projectionLink()}${accountMarkup}</div></div></header>`;
+}
+
+function roster(editable = false) {
+  const cast = roomCharacters.map(person => {
+    const body = `<img src="${asset(`${person.id}.jpg`)}" alt=""><strong>${person.name}</strong><span class="job">${person.job}</span>${editable ? `<span class="cast-action">${icon('edit')}Modifier la fiche</span>` : ''}`;
+    return editable
+      ? `<button class="cast-card ${person.id}" data-action="edit" data-id="${person.id}">${body}</button>`
+      : `<article class="cast-card ${person.id}">${body}</article>`;
+  }).join('');
+  return `<section class="roster" aria-labelledby="cast-title"><div class="section-heading">${icon('group')}<h2 id="cast-title">Les personnages</h2></div><div class="cast-grid">${cast}</div></section>`;
+}
+
+function lobby() {
+  return `${header()}<main class="container">
+    <div class="intro"><div><div class="eyebrow">Salon de jeu</div><h1>La table de jeu</h1><p>Retrouve ton personnage et rejoins la partie.</p></div></div>
+    <div class="hero-grid">
+      <section class="lobby-scene panel" aria-label="Décor de la partie">
+        <img src="${asset('service-neuro.jpg')}" alt="Plan en pixel art du service neurologie, avec chambres et poste de soins" fetchpriority="high">
+        <span class="scene-badge">${icon('map')} Décor de la partie</span>
+        <div class="scene-title"><h2>Service neurologie</h2><span class="scene-caption">${icon('image')} PLAN DU SERVICE</span></div>
+      </section>
+      <section class="access-card panel" aria-labelledby="access-title">
+        <div class="access-icon">${icon('key')}</div><h2 id="access-title">Rejoindre la table</h2>
+        <p data-access-help>Entre les trois chiffres de ton code personnel.</p>
+        <form id="login-form" novalidate>
+          <label for="code">Code d’accès</label><div class="code-field"><input id="code" name="code" type="text" inputmode="numeric" maxlength="3" autocomplete="off" aria-describedby="login-error" required><span class="current" aria-hidden="true">–</span><span aria-hidden="true">–</span><span aria-hidden="true">–</span></div>
+          <button class="button primary full" type="submit">${icon('login')} Entrer dans la salle</button>
+          <p class="form-message" id="login-error" role="alert"></p>
+        </form>
+      </section>
+    </div>
+    ${roster()}
+  </main>`;
+}
+
+function standby() {
+  const message = view === 'mj' ? 'Choisis une image ou une vidéo dans la médiathèque.' : 'Le média choisi par le MJ apparaîtra ici.';
+  const missingScreenAccess = projection && (onPages || state?.requiresInvite) && !screenAccess;
+  return `<div class="standby"><div class="standby-icon">${icon('monitor')}</div><strong>${missingScreenAccess ? 'Projection sur invitation' : 'En attente de diffusion'}</strong><p>${missingScreenAccess ? 'Ouvre le lien de projection depuis la table connectée.' : message}</p></div>`;
+}
+
+function program() {
+  return `<section class="panel program-panel" aria-labelledby="program-title">
+    <div class="panel-header"><h2 id="program-title">${icon('monitor')}${view === 'mj' ? 'Aperçu de la diffusion' : 'Scène partagée'}</h2><span class="signal waiting" data-live>En attente</span></div>
+    <div class="program" data-stage>${standby()}</div>
+    <div class="program-footer" data-program-footer hidden></div>
+  </section>`;
+}
+
+function master() {
+  return `${header('Maître du jeu', 'shield')}<main class="container">
+    <div class="intro"><div><div class="eyebrow">Espace maître du jeu</div><h1>Régie de la partie</h1><p>Gère les fiches et choisis ce qui apparaît sur les écrans.</p></div>${projectionLink('Ouvrir le projecteur')}</div>
+    <div class="dashboard-grid">${program()}
+      <section class="panel" aria-labelledby="media-title">
+        <div class="panel-header media-header"><h2 id="media-title">${icon('folder')}Médiathèque</h2><button class="button small primary" data-action="pick">${icon('plus')} Importer</button><input id="media-file" type="file" accept=".jpg,.jpeg,.png,.webp,.gif,.mp4,.webm,.ogv" hidden></div>
+        <div class="media-library"><div class="media-list" id="media-list"></div><p id="upload-state" class="upload-state" role="status" hidden></p><p class="media-help">Images JPG, PNG, WEBP ou GIF et vidéos MP4, WEBM ou OGV. 50 Mo par fichier.</p></div>
+      </section>
+    </div>
+    ${roster(true)}<dialog id="edit-dialog" class="panel" aria-labelledby="edit-title"></dialog>
+  </main>`;
+}
+
+function player() {
+  const { id, name, job } = state.character;
+  return `${header(name, 'user')}<main class="container">
+    <div class="intro"><div><div class="eyebrow">Fiche de personnage</div><h1>${name}</h1><p>${job}</p></div></div>
+    <div class="dashboard-grid player-grid">
+      <section class="panel sheet ${id}" aria-labelledby="attributes-title"><div class="sheet-art"><img src="${asset(`${id}.jpg`)}" alt="Portrait de ${name}"></div><div class="sheet-stats" data-sheet></div></section>
+      ${program()}
+    </div>
+  </main>`;
+}
+
+function projector() {
+  return `<main class="projection" aria-label="Écran de projection">
+    <header class="projection-bar">${brand()}<div class="top-actions">${statusMarkup()}<button class="button small" data-action="fullscreen" aria-label="Plein écran">${icon('expand')}<span class="projection-label">Plein écran</span></button></div></header>
+    <div class="projection-stage" data-stage>${standby()}</div>
+  </main>`;
+}
+
+function show(nextView) {
+  view = nextView;
+  document.body.classList.toggle('projecting', view === 'projection');
+  const page = { lobby, mj: master, player, projection: projector }[view];
+  document.title = `The Z World · ${{ lobby: 'Table de jeu', mj: 'Régie', player: state?.character?.name, projection: 'Projection' }[view]}`;
+  app.innerHTML = page();
+  paint();
+}
+
+function paintConnection() {
+  const label = app.querySelector('[data-connection]');
+  if (!label) return;
+  const text = online === null ? 'Connexion…' : online ? (projection ? 'Synchronisé' : 'Salle ouverte') : 'Connexion interrompue';
+  if (label.textContent !== text) label.textContent = text;
+  label.classList.toggle('waiting', online === null);
+  label.classList.toggle('offline', online === false);
+  for (const link of app.querySelectorAll('[data-projection-link]')) {
+    link.hidden = (onPages || state?.requiresInvite) && !state?.screenInvite;
+  }
+  const help = app.querySelector('[data-access-help]');
+  if (help && (onPages || state?.requiresInvite) && !invite) help.textContent = 'Ouvre ton lien d’invitation pour saisir ton code.';
+}
+
+function replaceChanged(container, content) {
+  if (container.dataset.content === content) return;
+  const active = document.activeElement;
+  const action = container.contains(active) && active.dataset.action;
+  const id = action && active.dataset.id;
+  container.innerHTML = content;
+  container.dataset.content = content;
+  if (action) [...container.querySelectorAll('button')].find(button => button.dataset.action === action && button.dataset.id === id)?.focus({ preventScroll: true });
+}
+
+function paintLibrary() {
+  const list = app.querySelector('#media-list');
+  if (!list || !state?.catalog) return;
+  replaceChanged(list, state.catalog.map(item => {
+    const active = state.scene?.id === item.id;
+    const thumbnail = item.builtIn ? `<img src="${asset('service-neuro.jpg')}" alt="">` : icon(item.kind);
+    const label = active ? 'Relancer' : 'Diffuser';
+    return `<div class="media-item${active ? ' active' : ''}"><div class="media-thumbnail">${thumbnail}</div><div class="media-copy"><strong>${escape(item.name)}</strong><span>${item.kind === 'video' ? 'Vidéo' : 'Image'}${active ? ' · En diffusion' : ''}</span></div><button class="button small${active ? '' : ' primary'}" data-action="broadcast" data-id="${item.id}" aria-label="${label} ${escape(item.name)}">${icon('play')}${label}</button></div>`;
+  }).join(''));
+}
+
+function paintSheet() {
+  const sheet = app.querySelector('[data-sheet]');
+  if (!sheet || !state?.character) return;
+  const stats = state.character.stats;
+  const bars = properties.slice(0, 2).map(({ key, label, max, icon: glyph }) => `<div class="vital"><div class="vital-label"><span>${icon(glyph)} ${label}</span><strong>${stats[key]} / ${max}</strong></div><div class="meter" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${stats[key]}"><span style="width:${stats[key] * 100 / max}%"></span></div></div>`).join('');
+  const attributes = properties.slice(2).map(({ key, label, max }) => `<div class="attribute"><div class="attribute-label">${label}</div><strong>${stats[key]}</strong><small>/ ${max}</small></div>`).join('');
+  replaceChanged(sheet, `<h2 id="attributes-title">Statistiques</h2><div class="vitals">${bars}</div><div class="attribute-grid">${attributes}</div>`);
+}
+
+function syncVideo(video) {
+  const scene = state?.scene;
+  if (!scene || video.dataset.revision !== scene.revision || !Number.isFinite(video.duration) || video.error) return;
+  let seconds = scene.position;
+  if (scene.playing) seconds += Math.max(0, state.serverTime - scene.changedAt + performance.now() - updateAt) / 1000;
+  const target = Math.min(seconds, video.duration);
+  if (Math.abs(video.currentTime - target) > (scene.playing ? 1.4 : .2)) video.currentTime = target;
+  if (!scene.playing || seconds >= video.duration) {
+    if (!scene.playing) video.pause();
+  } else if (video.paused && !videoNeedsPlay) {
+    video.play().catch(error => {
+      if (error.name !== 'NotAllowedError' || !video.isConnected) return;
+      videoNeedsPlay = true;
+      paintSound();
+    });
+  }
+}
+
+function paintSound() {
+  const sound = app.querySelector('[data-action="sound"]');
+  if (!sound) return;
+  const label = videoNeedsPlay ? 'Lire la vidéo' : soundEnabled ? 'Couper le son' : 'Activer le son';
+  replaceChanged(sound, `${icon(videoNeedsPlay ? 'play' : soundEnabled ? 'sound' : 'mute')}${label}`);
+}
+
+function paintStage() {
+  const stage = app.querySelector('[data-stage]');
+  if (!stage) return;
+  const scene = state?.scene;
+  const stamp = scene?.revision ?? '';
+  const stageMode = stamp || (projection && (onPages || state?.requiresInvite) && !screenAccess ? 'invite' : 'waiting');
+  if (stage.dataset.stamp !== stageMode) {
+    stage.dataset.stamp = stageMode;
+    stage.classList.toggle('has-scene', Boolean(scene));
+    videoNeedsPlay = false;
+    if (!scene) stage.innerHTML = standby();
+    else if (scene.media.kind === 'image') stage.innerHTML = `<img src="${escape(new URL(scene.media.url, api).href)}" alt="${escape(scene.media.name)}">`;
+    else {
+      const mediaLink = new URL(scene.media.url, api);
+      mediaLink.searchParams.set('scene', stamp);
+      stage.innerHTML = `<video playsinline preload="auto" data-revision="${stamp}" src="${escape(mediaLink.href)}" aria-label="${escape(scene.media.name)}"></video><button class="button small sound" data-action="sound"></button>`;
+      const video = stage.querySelector('video');
+      video.muted = !soundEnabled;
+      video.addEventListener('loadedmetadata', () => syncVideo(video));
+      video.addEventListener('error', () => {
+        if (video.isConnected) stage.innerHTML = `<div class="standby"><strong>Vidéo indisponible</strong><p>Le navigateur ne parvient pas à lire ce fichier.</p></div>`;
+      });
+    }
+  }
+  const video = stage.querySelector('video');
+  if (video) { syncVideo(video); paintSound(); }
+  const live = app.querySelector('[data-live]');
+  if (live) {
+    live.classList.toggle('waiting', !scene);
+    const text = scene ? 'En diffusion' : 'En attente';
+    if (live.textContent !== text) live.textContent = text;
+  }
+  const footer = app.querySelector('[data-program-footer]');
+  if (!footer) return;
+  footer.hidden = !scene;
+  if (!scene) return;
+  const canControl = view === 'mj';
+  const playback = scene.playing ? 'Pause' : 'Reprendre';
+  const playAction = scene.playing ? 'pause' : 'resume';
+  replaceChanged(footer, `<span class="program-name"><strong>${escape(scene.media.name)}</strong></span>${canControl ? `<div class="action-row">${scene.media.kind === 'video' ? `<button class="button small" data-action="${playAction}">${icon(scene.playing ? 'pause' : 'play')}${playback}</button>` : ''}<button class="button small" data-action="stop">${icon('stop')}Arrêter</button></div>` : ''}`);
+}
+
+function paint() {
+  paintConnection();
+  paintStage();
+  paintLibrary();
+  paintSheet();
+}
+
+async function request(path, options = {}) {
+  const headers = new Headers(options.headers);
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  if (projection && screenAccess) headers.set('X-Screen-Access', screenAccess);
+  let response;
+  try { response = await fetch(new URL(path, api), { ...options, headers, signal: options.signal ?? AbortSignal.timeout(7000) }); }
+  catch { throw new Error('Impossible de joindre la régie.'); }
+  const body = await response.json().catch(() => null);
+  if (!response.ok || !body) {
+    const error = new Error(body?.error || 'La régie n’a pas répondu correctement.');
+    error.status = response.status;
+    throw error;
+  }
+  return body;
+}
+
+function post(path, data) {
+  return request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+}
+
+function applyState(next, number) {
+  if (number < acceptedNumber) return;
+  acceptedNumber = number;
+  state = next;
+  updateAt = performance.now();
+  online = true;
+  const nextView = projection ? 'projection' : next.role === 'mj' ? 'mj' : next.role ? 'player' : 'lobby';
+  if (view !== nextView) show(nextView);
+  else paint();
+}
+
+async function refresh() {
+  const number = ++refreshNumber;
+  const requestedToken = token;
+  try {
+    const next = await request('/api/state');
+    if (requestedToken === token) applyState(next, number);
+  } catch (error) {
+    if (requestedToken !== token || number < acceptedNumber) return;
+    if (error.status === 401 && token) {
+      leave();
+      toast('Ta session a expiré. Reconnecte-toi.', true);
+      return;
+    }
+    if (error.status === 403 && projection && screenAccess) {
+      screenAccess = null;
+      try { sessionStorage.removeItem('the-z-world-screen'); } catch {}
+      toast(error.message, true);
+    }
+    online = false;
+    paintConnection();
+  }
+}
+
+function toast(message, isError = false) {
+  notice.textContent = message;
+  notice.classList.toggle('error', isError);
+  notice.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { notice.hidden = true; }, 4500);
+}
+
+function leave() {
+  remember(null);
+  state = null;
+  soundEnabled = false;
+  show('lobby');
+  document.querySelector('#code').focus();
+}
+
+function setDigits(field) {
+  field.value = field.value.replace(/[^0-9]/g, '').slice(0, 3);
+  [...field.parentElement.querySelectorAll('span')].forEach((slot, index) => {
+    slot.textContent = field.value[index] ?? '–';
+    slot.classList.toggle('filled', index < field.value.length);
+    slot.classList.toggle('current', index === Math.min(field.value.length, 2));
+  });
+}
+
+async function enter(form) {
+  const code = new FormData(form).get('code');
+  const error = form.querySelector('[role="alert"]');
+  const button = form.querySelector('button');
+  if ((onPages || state?.requiresInvite) && !invite) {
+    error.textContent = 'Le lien de ton personnage est nécessaire pour entrer.';
+    return;
+  }
+  if (!/^\d{3}$/.test(code)) {
+    error.textContent = 'Saisis un code à trois chiffres.';
+    form.elements.code.focus();
+    return;
+  }
+  button.disabled = true;
+  error.textContent = '';
+  try {
+    const account = await post('/api/login', { code, invite });
+    remember(account.token);
+    const next = await request('/api/state');
+    applyState(next, ++refreshNumber);
+  } catch (problem) {
+    remember(null);
+    error.textContent = problem.message;
+    form.elements.code.select();
+  } finally { button.disabled = false; }
+}
+
+async function changeScene(action, id = state?.scene?.id) {
+  if (sceneBusy) return;
+  sceneBusy = true;
+  const requestedToken = token;
+  try {
+    const next = await post('/api/scene', { action, id });
+    if (requestedToken === token) applyState(next, ++refreshNumber);
+  } catch (error) { toast(error.message, true); }
+  finally { sceneBusy = false; }
+}
+
+async function upload(file) {
+  if (!file || uploading) return;
+  if (file.size > 50 * 1024 * 1024) { toast('Ce fichier dépasse la limite de 50 Mo.', true); return; }
+  uploading = true;
+  const button = app.querySelector('[data-action="pick"]');
+  const progress = app.querySelector('#upload-state');
+  progress.hidden = false;
+  progress.textContent = 'Importation en cours…';
+  button.disabled = true;
+  try {
+    const { item } = await request('/api/media', {
+      method: 'POST', headers: { 'X-Filename': encodeURIComponent(file.name) }, body: file, signal: AbortSignal.timeout(10 * 60_000),
+    });
+    await refresh();
+    toast(`${item.name} est prêt à être diffusé.`);
+  } catch (error) { toast(error.message, true); }
+  finally { uploading = false; progress.hidden = true; button.disabled = false; }
+}
+
+function editSheet(id) {
+  const character = state.characters.find(person => person.id === id);
+  const dialog = app.querySelector('#edit-dialog');
+  dialog.innerHTML = `<div class="panel-header"><h2 id="edit-title">${icon('edit')}Fiche de ${character.name}</h2><button class="button ghost small" data-action="close-edit" aria-label="Fermer">${icon('close')}</button></div><form id="edit-form" class="dialog-body" data-id="${id}"><p>Les changements apparaissent sur la fiche du joueur.</p><div class="edit-grid">${properties.map(({ key, label, max }) => `<label>${label} <span>/ ${max}</span><input name="${key}" type="number" inputmode="numeric" min="0" max="${max}" step="1" value="${character.stats[key]}" required></label>`).join('')}</div><div class="dialog-actions"><button type="button" class="button" data-action="close-edit">Annuler</button><button type="submit" class="button primary">Enregistrer</button></div></form>`;
+  dialog.showModal();
+}
+
+async function saveSheet(form) {
+  const stats = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, Number(value)]));
+  const button = form.querySelector('[type="submit"]');
+  button.disabled = true;
+  const requestedToken = token;
+  try {
+    const next = await post(`/api/characters/${form.dataset.id}`, { stats });
+    if (requestedToken !== token) return;
+    applyState(next, ++refreshNumber);
+    form.closest('dialog').close();
+    toast('La fiche a été mise à jour.');
+  } catch (error) { toast(error.message, true); }
+  finally { button.disabled = false; }
+}
+
+function sound() {
+  const video = app.querySelector('[data-stage] video');
+  if (!video) return;
+  soundEnabled = videoNeedsPlay || !soundEnabled;
+  video.muted = !soundEnabled;
+  videoNeedsPlay = false;
+  if (state.scene.playing && !video.ended) video.play().catch(() => {});
+  paintSound();
+}
+
+const actions = {
+  logout: leave,
+  pick: () => app.querySelector('#media-file').click(),
+  broadcast: button => changeScene('show', button.dataset.id),
+  stop: () => changeScene('stop'),
+  pause: () => changeScene('pause'),
+  resume: () => changeScene('resume'),
+  edit: button => editSheet(button.dataset.id),
+  'close-edit': () => app.querySelector('#edit-dialog').close(),
+  sound,
+  fullscreen: async () => {
+    try { await app.querySelector('.projection').requestFullscreen(); }
+    catch { toast('Le plein écran n’est pas disponible dans ce navigateur.', true); }
+  },
+};
+app.addEventListener('click', event => {
+  const button = event.target.closest('button[data-action]');
+  if (button) actions[button.dataset.action]?.(button);
+});
+app.addEventListener('input', event => {
+  if (event.target.id !== 'code') return;
+  setDigits(event.target);
+  app.querySelector('#login-error').textContent = '';
+});
+app.addEventListener('change', event => {
+  if (event.target.id !== 'media-file') return;
+  upload(event.target.files[0]);
+  event.target.value = '';
+});
+app.addEventListener('submit', event => {
+  event.preventDefault();
+  if (event.target.id === 'login-form') enter(event.target);
+  if (event.target.id === 'edit-form') saveSheet(event.target);
+});
+
+readAccess();
+show(projection ? 'projection' : 'lobby');
+async function followRoom() {
+  await refresh();
+  setTimeout(followRoom, view === 'lobby' ? 2200 : 950);
+}
+followRoom();
