@@ -1,3 +1,6 @@
+import { chapterInterface, chapterPanel } from './chapter.js?v=512e6ed10c0e';
+import { createChapterAudio } from './chapter-audio.js?v=512e6ed10c0e';
+
 const app = document.querySelector('#app');
 const notice = document.querySelector('#notice');
 const root = new URL('./', import.meta.url);
@@ -46,6 +49,8 @@ const drawings = {
 };
 const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${drawings[name]}</svg>`;
 const escape = value => String(value).replace(/[&<>"']/g, letter => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[letter]);
+const paintChapter = chapterInterface({ asset, escape, icon });
+const chapterAudio = createChapterAudio();
 
 let token = null;
 let invite = null;
@@ -191,8 +196,8 @@ function gabrielPanel() {
 
 function master() {
   return `${header('Maître du jeu', 'shield')}<main class="container">
-    <div class="intro"><div><div class="eyebrow">Espace maître du jeu</div><h1>Régie de la partie</h1><p>Gère les fiches et choisis ce qui apparaît sur les écrans.</p></div><div class="action-row"><a class="button" href="#bestiaire">${icon('alert')}Bestiaire</a>${projectionLink('Ouvrir le projecteur')}</div></div>
-    ${openingPanel()}${gabrielPanel()}
+    <div class="intro"><div><div class="eyebrow">Espace maître du jeu</div><h1>Régie de la partie</h1><p>Gère les fiches et choisis ce qui apparaît sur les écrans.</p></div><div class="action-row"><a class="button" href="#chapitre">Scénario</a><a class="button" href="#bestiaire">${icon('alert')}Bestiaire</a>${projectionLink('Ouvrir le projecteur')}</div></div>
+    ${openingPanel()}${gabrielPanel()}${chapterPanel()}
     <div class="dashboard-grid">${program()}
       <section class="panel" aria-labelledby="media-title">
         <div class="panel-header media-header"><h2 id="media-title">${icon('folder')}Médiathèque</h2><button class="button small primary" data-action="pick">${icon('plus')} Importer</button><input id="media-file" type="file" accept=".jpg,.jpeg,.png,.webp,.gif,.mp4,.webm,.ogv" hidden></div>
@@ -207,7 +212,7 @@ function player() {
   const { id, name, job } = state.character;
   return `${header(name, 'user')}<main class="container">
     <div class="intro"><div><div class="eyebrow">Fiche de personnage</div><h1>${name}</h1><p>${job}</p></div></div>
-    ${gabrielPanel()}
+    ${gabrielPanel()}${chapterPanel()}
     <div class="dashboard-grid player-grid">
       <section class="panel sheet ${id}" aria-labelledby="attributes-title"><div class="sheet-art"><img src="${asset(`${id}.jpg`)}" alt="Portrait de ${name}"></div><div class="sheet-stats" data-sheet></div></section>
       <div class="player-updates">${threatPanel()}${program()}</div>
@@ -218,7 +223,7 @@ function player() {
 function projector() {
   return `<main class="projection" aria-label="Écran de projection">
     <header class="projection-bar">${brand()}<div class="top-actions">${statusMarkup()}<button class="button small" data-action="fullscreen" aria-label="Plein écran">${icon('expand')}<span class="projection-label">Plein écran</span></button></div></header>
-    <div class="projection-content"><div class="projection-stage" data-stage>${standby()}</div><aside class="projection-side" hidden>${gabrielPanel()}${threatPanel()}</aside></div>
+    <div class="projection-content"><div class="projection-stage" data-stage>${standby()}</div><aside class="projection-side" hidden>${gabrielPanel()}${chapterPanel()}${threatPanel()}</aside></div>
   </main>`;
 }
 
@@ -294,8 +299,7 @@ function paintGabriel() {
   const area = app.querySelector('[data-gabriel]');
   if (!area) return;
   const round = state?.gabriel;
-  const openButton = app.querySelector('[data-action="gabriel"][data-step="open"]');
-  if (openButton) openButton.hidden = Boolean(round?.visible);
+  for (const openButton of app.querySelectorAll('[data-action="gabriel"][data-step="open"]')) openButton.hidden = Boolean(round?.visible);
   area.closest('.gabriel-panel').hidden = !round?.visible;
   if (!round?.visible) return;
   const decision = round.outcome === 'save' ? 'Le groupe a choisi de sauver Gabriel.' : 'Le groupe a choisi de laisser Gabriel sur place.';
@@ -407,6 +411,8 @@ function paint() {
   paintLibrary();
   paintEnemyDesk();
   paintThreats();
+  paintChapter(app.querySelector('[data-chapter]'), state?.chapter, view, chapterAudio.enabled, replaceChanged);
+  chapterAudio.update(state?.chapter?.scene ? state.chapter.sound : null, state?.serverTime);
   paintGabriel();
   const side = app.querySelector('.projection-side');
   if (side) {
@@ -615,7 +621,7 @@ async function changeGame(button, path, data, message) {
     if (requestedToken !== token) return;
     button.disabled = false;
     applyState(next, ++refreshNumber);
-    toast(message);
+    if (message) toast(message);
   } catch (error) {
     toast(error.message, true);
     if (error.status === 409) await refresh();
@@ -633,6 +639,23 @@ async function changeGabriel(button) {
     const path = action === 'vote' ? '/api/gabriel/vote' : '/api/gabriel';
     await changeGame(button, path, { action, id, choice }, messages[action]);
   } finally { gabrielBusy = false; }
+}
+
+function changeChapter(button) {
+  const action = button.dataset.step;
+  const choosing = action === 'vote' || action === 'decide';
+  const data = choosing ? { action, id: button.dataset.round, choice: button.dataset.id }
+    : { action, id: button.dataset.id, value: button.dataset.value === 'true' };
+  const messages = { vote: 'Ton choix a été enregistré.', decide: 'La décision du groupe a été enregistrée.' };
+  return changeGame(button, '/api/chapter', data, messages[action]);
+}
+
+async function setChapterVolume(input) {
+  const requestedToken = token;
+  try {
+    const next = await post('/api/chapter', { action: 'volume', channel: input.dataset.chapterVolume, value: Number(input.value) });
+    if (requestedToken === token) applyState(next, ++refreshNumber);
+  } catch (error) { toast(error.message, true); }
 }
 
 function sound() {
@@ -660,6 +683,11 @@ const actions = {
   'remove-enemy': button => changeGame(button, '/api/encounters', { action: 'remove', id: button.dataset.id }, 'Ennemi retiré.'),
   'play-intro': () => changeScene('show', 'intro'),
   gabriel: changeGabriel,
+  chapter: changeChapter,
+  'chapter-sound-toggle': async () => {
+    try { await chapterAudio.toggle(); paint(); }
+    catch { toast('Le navigateur ne permet pas d’activer le son du chapitre.', true); }
+  },
   sound,
   fullscreen: async () => {
     try { await app.querySelector('.projection').requestFullscreen(); }
@@ -671,11 +699,13 @@ app.addEventListener('click', event => {
   if (button) actions[button.dataset.action]?.(button);
 });
 app.addEventListener('input', event => {
+  if (event.target.matches('[data-chapter-volume]')) event.target.nextElementSibling.textContent = `${event.target.value} %`;
   if (event.target.id !== 'code') return;
   setDigits(event.target);
   app.querySelector('#login-error').textContent = '';
 });
 app.addEventListener('change', event => {
+  if (event.target.matches('[data-chapter-volume]')) setChapterVolume(event.target);
   if (event.target.id === 'enemy-target') paintEnemyDesk();
   if (event.target.id !== 'media-file') return;
   upload(event.target.files[0]);
