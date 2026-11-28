@@ -1,5 +1,5 @@
-import { chapterInterface, chapterPanel } from './chapter.js?v=1fae119bebf3';
-import { createChapterAudio } from './chapter-audio.js?v=1fae119bebf3';
+import { chapterInterface, chapterPanel } from './chapter.js?v=b815d0045f6e';
+import { createChapterAudio } from './chapter-audio.js?v=b815d0045f6e';
 
 const app = document.querySelector('#app');
 const notice = document.querySelector('#notice');
@@ -57,6 +57,7 @@ let token = null;
 let screenAccess = null;
 let view = null;
 let state = null;
+let story = null;
 let online = null;
 let refreshNumber = 0;
 let acceptedNumber = 0;
@@ -213,9 +214,97 @@ function dicePanel() {
   </section>`;
 }
 
+function storyPanel() {
+  return `<section id="mj-story" role="tabpanel" aria-labelledby="mj-tab-story" tabindex="0" hidden>
+    <header class="panel story-cover">
+      <img src="${asset('service-neuro.jpg')}" alt="">
+      <div>
+        <p class="story-kicker">Acte I · Carnet du MJ</p>
+        <h2>NEURO ZERO <span>Patient 0</span></h2>
+        <p>Cette nuit-là, ils étaient venus sauver des vies. Désormais, ils allaient devoir sauver la leur.</p>
+      </div>
+    </header>
+    <div class="story-layout" data-story-content aria-busy="false"></div>
+  </section>`;
+}
+
+function storySection(story, index, focus = false) {
+  const panel = app.querySelector('[data-story-content]');
+  const section = story.sections[index];
+  const paragraphs = list => list.map(line => `<p>${escape(line)}</p>`).join('');
+  const transmission = section.transmission;
+  const after = transmission?.after ?? section.narration.length;
+  const pageButton = (target, label) => `<button type="button" class="button" data-story-page="${target}">${label}</button>`;
+  panel.innerHTML = `<nav class="panel story-nav" aria-label="Sommaire de l’histoire">
+    <p>Sommaire</p>
+    <ol>${story.sections.map((item, position) => `<li><button type="button" class="chapter-nav-item" data-story-page="${position}" ${position === index ? 'aria-current="step"' : ''}>
+      <span>${escape(item.label)} · ${escape(item.time)}</span><strong>${escape(item.title)}</strong>
+    </button></li>`).join('')}</ol>
+  </nav>
+  <article class="panel story-article" aria-labelledby="story-section-title">
+    <header class="story-section-header">
+      <p class="story-kicker">${escape(section.label)} · ${escape(section.time)}</p>
+      <h3 id="story-section-title" tabindex="-1">${escape(section.title)}</h3>
+      <p>${escape(section.place)}</p>
+    </header>
+    ${section.image ? `<img class="story-illustration" src="${asset(section.image)}" alt="">` : ''}
+    <div class="story-prose">
+      <h4>À lire aux joueurs</h4>
+      ${paragraphs(section.narration.slice(0, after))}
+      ${transmission ? `<blockquote><strong>${escape(transmission.label)}</strong><p>« ${escape(transmission.text)} »</p></blockquote>` : ''}
+      ${paragraphs(section.narration.slice(after))}
+    </div>
+    ${section.choices ? `<div class="story-choices"><h4>Les deux choix</h4><dl>${section.choices.map(([label, consequence]) => `<div><dt>${escape(label)}</dt><dd>${escape(consequence)}</dd></div>`).join('')}</dl></div>` : ''}
+    ${section.route ? `<div class="story-prose"><h4>Parcours de fuite</h4><ol>${section.route.map(([label, detail]) => `<li><strong>${escape(label)}</strong> · ${escape(detail)}</li>`).join('')}</ol></div>` : ''}
+    <aside class="story-notes" aria-label="Notes du MJ"><h4>Notes du MJ</h4>${paragraphs(section.notes)}
+      <p class="story-related"><strong>Dans le scénario</strong> · ${escape(section.scenario)}</p>
+    </aside>
+    ${section.closing ? `<p class="story-closing">${escape(section.closing)}</p>` : ''}
+    <footer class="story-pagination">
+      ${index > 0 ? pageButton(index - 1, 'Précédent') : ''}
+      ${index + 1 < story.sections.length ? pageButton(index + 1, 'Suivant') : ''}
+    </footer>
+  </article>`;
+  if (focus) panel.querySelector('#story-section-title').focus();
+}
+
+async function loadStory(panel) {
+  if (panel.getAttribute('aria-busy') === 'true' || story) return;
+  panel.setAttribute('aria-busy', 'true');
+  panel.innerHTML = '<p class="panel story-message" role="status">Chargement de l’histoire…</p>';
+  try {
+    const result = await request('/api/story');
+    if (!panel.isConnected) return;
+    story = result;
+    storySection(story, 0);
+  } catch (error) {
+    if (!panel.isConnected) return;
+    panel.innerHTML = `<div class="panel story-message"><p role="alert">${escape(error.message)}</p>
+      <button type="button" class="button" data-action="story-retry">Réessayer</button></div>`;
+  } finally {
+    panel.setAttribute('aria-busy', 'false');
+  }
+}
+
+function selectMasterTab(tab) {
+  for (const control of app.querySelectorAll('[data-mj-tab]')) {
+    const selected = control === tab;
+    control.setAttribute('aria-selected', String(selected));
+    control.tabIndex = selected ? 0 : -1;
+    document.getElementById(control.getAttribute('aria-controls')).hidden = !selected;
+  }
+  if (tab.id === 'mj-tab-story') loadStory(app.querySelector('[data-story-content]'));
+}
+
 function master() {
   return `${header('Maître du jeu', 'shield')}<main class="container">
-    <div class="intro"><div><div class="eyebrow">Espace maître du jeu</div><h1>Régie de la partie</h1><p>Gère les fiches et choisis ce qui apparaît sur les écrans.</p></div><div class="action-row"><a class="button" href="#chapitre">Scénario</a><a class="button" href="#des">Dés</a><a class="button" href="#bestiaire">${icon('alert')}Bestiaire</a>${projectionLink('Ouvrir le projecteur')}</div></div>
+    <div class="intro"><div><div class="eyebrow">Espace maître du jeu</div><h1>Régie de la partie</h1><p>Gère les fiches et choisis ce qui apparaît sur les écrans.</p></div></div>
+    <div class="mj-tabs" role="tablist" aria-label="Espace maître du jeu">
+      <button type="button" id="mj-tab-regie" role="tab" aria-selected="true" aria-controls="mj-regie" data-mj-tab>Régie</button>
+      <button type="button" id="mj-tab-story" role="tab" aria-selected="false" aria-controls="mj-story" tabindex="-1" data-mj-tab>Histoire</button>
+    </div>
+    <section id="mj-regie" role="tabpanel" aria-labelledby="mj-tab-regie" tabindex="0">
+    <nav class="action-row mj-shortcuts" aria-label="Raccourcis de la régie"><a class="button" href="#chapitre">Scénario</a><a class="button" href="#des">Dés</a><a class="button" href="#bestiaire">${icon('alert')}Bestiaire</a>${projectionLink('Ouvrir le projecteur')}</nav>
     ${openingPanel()}${gabrielPanel()}${chapterPanel()}
     <div class="dashboard-grid">${program()}
       <section class="panel" aria-labelledby="media-title">
@@ -224,6 +313,8 @@ function master() {
       </section>
     </div>
     ${dicePanel()}${roster(true)}${enemyDesk()}<dialog id="edit-dialog" class="panel" aria-labelledby="edit-title"></dialog>
+    </section>
+    ${storyPanel()}
   </main>`;
 }
 
@@ -248,6 +339,7 @@ function projector() {
 }
 
 function show(nextView) {
+  if (nextView !== 'mj') story = null;
   view = nextView;
   document.body.classList.toggle('projecting', view === 'projection');
   const page = { lobby, mj: master, player, projection: projector }[view];
@@ -750,6 +842,7 @@ function sound() {
 
 const actions = {
   logout: leave,
+  'story-retry': () => loadStory(app.querySelector('[data-story-content]')),
   pick: () => app.querySelector('#media-file').click(),
   broadcast: button => changeScene('show', button.dataset.id),
   stop: () => changeScene('stop'),
@@ -776,8 +869,25 @@ const actions = {
   },
 };
 app.addEventListener('click', event => {
+  const tab = event.target.closest('[data-mj-tab]');
+  if (tab) selectMasterTab(tab);
+  const page = event.target.closest('[data-story-page]');
+  if (page && story) storySection(story, Number(page.dataset.storyPage), true);
   const button = event.target.closest('button[data-action]');
   if (button) actions[button.dataset.action]?.(button);
+});
+app.addEventListener('keydown', event => {
+  if (!event.target.matches('[data-mj-tab]')) return;
+  const tabs = [...app.querySelectorAll('[data-mj-tab]')];
+  let index = tabs.indexOf(event.target);
+  if (event.key === 'ArrowRight') index = (index + 1) % tabs.length;
+  else if (event.key === 'ArrowLeft') index = (index - 1 + tabs.length) % tabs.length;
+  else if (event.key === 'Home') index = 0;
+  else if (event.key === 'End') index = tabs.length - 1;
+  else return;
+  event.preventDefault();
+  tabs[index].focus();
+  selectMasterTab(tabs[index]);
 });
 app.addEventListener('input', event => {
   if (event.target.matches('[data-chapter-volume]')) event.target.nextElementSibling.textContent = `${event.target.value} %`;
