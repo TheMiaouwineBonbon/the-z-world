@@ -1,5 +1,5 @@
-import { chapterInterface, chapterPanel } from './chapter.js?v=11e8908a8f31';
-import { createChapterAudio } from './chapter-audio.js?v=11e8908a8f31';
+import { chapterInterface, chapterPanel } from './chapter.js?v=b4bf939427b3';
+import { createChapterAudio } from './chapter-audio.js?v=b4bf939427b3';
 
 const app = document.querySelector('#app');
 const notice = document.querySelector('#notice');
@@ -400,8 +400,9 @@ function paintEnemyDesk() {
   const entries = encounters.map(({ id, name, target: recipient }) => `<div class="active-enemy"><span><strong>${escape(name)}</strong><small>${recipient === 'all' ? 'Tous les écrans' : labels[recipient]}</small></span><button class="button ghost icon-only" data-action="remove-enemy" data-id="${id}" aria-label="Retirer ${escape(name)} (${recipient === 'all' ? 'tous les écrans' : labels[recipient]})">${icon('close')}</button></div>`).join('');
   replaceChanged(active, encounters.length ? entries : '<p>Aucun ennemi à l’écran.</p>');
   replaceChanged(gallery, (state?.enemyCatalog ?? []).map(({ id, name }) => {
-    const visible = encounters.some(entry => entry.enemyId === id && entry.target === target);
-    return `<article class="enemy-card"><img src="${asset(`${id}.jpg`)}" alt="" loading="lazy"><div class="enemy-card-body"><h3>${escape(name)}</h3><button class="button small full" data-action="spawn-enemy" data-id="${id}" aria-label="Faire apparaître ${escape(name)}" ${visible ? 'disabled' : ''}>${visible ? 'À l’écran' : `${icon('plus')}Faire apparaître`}</button></div></article>`;
+    const encounter = encounters.find(entry => entry.enemyId === id && entry.target === target);
+    const label = encounter ? 'Retirer de l’écran' : 'Faire apparaître';
+    return `<article class="enemy-card"><img src="${asset(`${id}.jpg`)}" alt="" loading="lazy"><div class="enemy-card-body"><h3>${escape(name)}</h3><button class="button small full" data-action="toggle-enemy" data-id="${id}" data-encounter-id="${encounter?.id ?? ''}" aria-label="${label} : ${escape(name)}">${icon(encounter ? 'close' : 'plus')}${label}</button></div></article>`;
   }).join(''));
 }
 
@@ -888,7 +889,12 @@ const actions = {
   'close-edit': () => app.querySelector('#edit-dialog').close(),
   restore: restoreSheet,
   'level-up': button => changeGame(button, '/api/level-up', { level: (state.character.level ?? 1) + 1 }, 'Niveau gagné.'),
-  'spawn-enemy': button => changeGame(button, '/api/encounters', { action: 'spawn', enemyId: button.dataset.id, target: app.querySelector('#enemy-target').value }, 'Ennemi à l’écran.'),
+  'toggle-enemy': button => {
+    const { id: enemyId, encounterId } = button.dataset;
+    if (encounterId) return changeGame(button, '/api/encounters', { action: 'remove', id: encounterId }, 'Ennemi retiré.');
+    const target = app.querySelector('#enemy-target').value;
+    return changeGame(button, '/api/encounters', { action: 'spawn', enemyId, target }, 'Ennemi à l’écran.');
+  },
   'remove-enemy': button => changeGame(button, '/api/encounters', { action: 'remove', id: button.dataset.id }, 'Ennemi retiré.'),
   'play-intro': () => changeScene('show', 'intro'),
   gabriel: changeGabriel,
