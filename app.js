@@ -1,5 +1,5 @@
-import { chapterInterface, chapterPanel } from './chapter.js?v=b815d0045f6e';
-import { createChapterAudio } from './chapter-audio.js?v=b815d0045f6e';
+import { chapterInterface, chapterPanel } from './chapter.js?v=11e8908a8f31';
+import { createChapterAudio } from './chapter-audio.js?v=11e8908a8f31';
 
 const app = document.querySelector('#app');
 const notice = document.querySelector('#notice');
@@ -119,8 +119,8 @@ function header(account, roleIcon) {
   return `<header class="topbar"><div class="container topbar-inner">${brand()}<div class="top-actions">${statusMarkup()}<span class="top-separator" aria-hidden="true"></span>${roleIcon === 'shield' ? '' : projectionLink()}${accountMarkup}</div></div></header>`;
 }
 
-function portraitAsset({ id, outfit }) {
-  return asset((outfit === 'survie' && survivalPortraits[id]) || `${id}.jpg`);
+function portraitAsset({ id, outfit, skinAsset }) {
+  return asset(skinAsset || (outfit === 'survie' && survivalPortraits[id]) || `${id}.jpg`);
 }
 
 function roster(editable = false) {
@@ -327,6 +327,10 @@ function player() {
       <section class="panel sheet ${id}" aria-labelledby="attributes-title"><div class="sheet-art"><img src="${portraitAsset(state.character)}" alt="Portrait de ${name}" data-character-portrait="${id}"></div><div class="sheet-stats" data-sheet></div></section>
       <div class="player-updates">${threatPanel()}${program()}</div>
     </div>
+    <section class="panel inventory-panel" aria-labelledby="inventory-title">
+      <div class="panel-header"><h2 id="inventory-title">${icon('folder')}Inventaire</h2></div>
+      <div class="inventory-body" data-inventory></div>
+    </section>
     ${dicePanel()}
   </main>`;
 }
@@ -441,7 +445,9 @@ function paintCharacters() {
     if (label && label.textContent !== value) label.textContent = value;
     const portrait = app.querySelector(`[data-character-portrait="${character.id}"]`);
     const src = portraitAsset(character);
-    if (portrait && portrait.src !== src) portrait.src = src;
+    if (!portrait) continue;
+    if (portrait.src !== src) portrait.src = src;
+    portrait.classList.toggle('custom-skin', Boolean(character.skinAsset));
   }
 }
 
@@ -473,6 +479,19 @@ function paintSheet() {
   const attributes = properties.slice(2).map(({ key, label, max }) => `<div class="attribute"><div class="attribute-label">${label}</div><strong>${stats[key]}</strong><small>/ ${max}</small></div>`).join('');
   const progression = `<div class="sheet-level"><span class="level-value" role="status">Niveau <strong>${level}</strong></span><button class="button small" data-action="level-up" ${level >= Number.MAX_SAFE_INTEGER ? 'disabled' : ''}>${icon('plus')}Monter d’un niveau</button></div>`;
   replaceChanged(sheet, `<h2 id="attributes-title">Statistiques</h2>${progression}<div class="vitals">${bars}</div><div class="attribute-grid">${attributes}</div>`);
+}
+
+function paintInventory() {
+  const panel = app.querySelector('[data-inventory]');
+  if (!panel || !state?.character) return;
+  const items = state.character.inventory ?? [];
+  const content = items.length
+    ? `<ul class="inventory-list">${items.map(item => `<li class="inventory-item">
+      <img src="${asset(item.asset)}" alt="" loading="lazy">
+      <strong>${escape(item.name)}</strong><span class="inventory-count">× ${item.quantity}</span>
+    </li>`).join('')}</ul>`
+    : '<p class="inventory-empty">Aucun objet dans ton inventaire.</p>';
+  replaceChanged(panel, content);
 }
 
 function syncVideo(video) {
@@ -563,6 +582,7 @@ function paint() {
   }
   paintCharacters();
   paintSheet();
+  paintInventory();
 }
 
 async function request(path, options = {}) {
@@ -724,10 +744,21 @@ function editSheet(id) {
   const character = state.characters.find(person => person.id === id);
   const dialog = app.querySelector('#edit-dialog');
   const outfit = character.outfit ?? 'service';
+  const outfits = state.outfits ?? [{ id: 'service', name: 'Tenue de service' }, { id: 'survie', name: 'Tenue de survie' }];
+  const owned = new Map((character.inventory ?? []).map(({ id, quantity }) => [id, quantity]));
+  const inventory = (state.inventoryCatalog ?? []).map(item => `<label class="inventory-item">
+    <img src="${asset(item.asset)}" alt="">
+    <strong>${escape(item.name)}</strong>
+    <input type="number" name="item:${item.id}" inputmode="numeric" min="0" max="999" step="1" value="${owned.get(item.id) ?? 0}" aria-label="Quantité : ${escape(item.name)}" required>
+  </label>`).join('');
   dialog.innerHTML = `<div class="panel-header"><h2 id="edit-title">${icon('edit')}Fiche de ${character.name}</h2><button class="button ghost small" data-action="close-edit" aria-label="Fermer">${icon('close')}</button></div>
     <form id="edit-form" class="dialog-body" data-id="${id}">
-      <div class="edit-grid"><label>Niveau<input name="level" type="number" inputmode="numeric" min="1" max="${Number.MAX_SAFE_INTEGER}" step="1" value="${character.level ?? 1}" required></label><label>Tenue<select name="outfit" data-original="${outfit}"><option value="service" ${outfit === 'service' ? 'selected' : ''}>Tenue de service</option><option value="survie" ${outfit === 'survie' ? 'selected' : ''}>Tenue de survie</option></select></label>${properties.map(({ key, label, max }) => `<label>${label} <span>/ ${max}</span><input name="${key}" type="number" inputmode="numeric" min="0" max="${max}" step="1" value="${character.stats[key]}" required></label>`).join('')}</div>
+      <div class="skin-picker"><img src="${portraitAsset(character)}" alt="" data-skin-preview>
+        <label>Skin du personnage<select name="outfit" data-original="${outfit}">${outfits.map(option => `<option value="${option.id}" ${outfit === option.id ? 'selected' : ''}>${escape(option.name)}</option>`).join('')}</select></label>
+      </div>
+      <div class="edit-grid"><label>Niveau<input name="level" type="number" inputmode="numeric" min="1" max="${Number.MAX_SAFE_INTEGER}" step="1" value="${character.level ?? 1}" required></label>${properties.map(({ key, label, max }) => `<label>${label} <span>/ ${max}</span><input name="${key}" type="number" inputmode="numeric" min="0" max="${max}" step="1" value="${character.stats[key]}" required></label>`).join('')}</div>
       <fieldset class="recovery-actions"><legend>Restauration immédiate</legend><div class="action-row"><button type="button" class="button small" data-action="restore" data-resource="health">${icon('heart')}Vitalité</button><button type="button" class="button small" data-action="restore" data-resource="nerve">${icon('pulse')}Sang-froid</button><button type="button" class="button small" data-action="restore" data-resource="both">Restaurer les deux</button></div></fieldset>
+      ${inventory ? `<fieldset class="inventory-edit"><legend>Inventaire</legend><p>Indique combien d’exemplaires ce personnage possède. Mets 0 pour retirer un objet.</p><div class="inventory-list">${inventory}</div></fieldset>` : ''}
       <div class="dialog-actions"><button type="button" class="button" data-action="close-edit">Fermer</button><button type="submit" class="button primary">Enregistrer</button></div>
     </form>`;
   dialog.showModal();
@@ -740,14 +771,19 @@ async function saveSheet(form) {
     return value !== (field.dataset.original ?? field.defaultValue);
   }));
   if (!Object.keys(changes).length) { form.closest('dialog').close(); return; }
-  const { level, outfit, ...changedStats } = changes;
-  const stats = Object.fromEntries(Object.entries(changedStats).map(([key, value]) => [key, Number(value)]));
+  const { level, outfit, ...changesByField } = changes;
+  const stats = {};
+  const inventory = {};
+  for (const [key, value] of Object.entries(changesByField)) {
+    if (key.startsWith('item:')) inventory[key.slice(5)] = Number(value);
+    else stats[key] = Number(value);
+  }
   const button = form.querySelector('[type="submit"]');
   form.dataset.pending = 'true';
   button.disabled = true;
   const requestedToken = token;
   try {
-    const next = await post(`/api/characters/${form.dataset.id}`, { stats, level: level === undefined ? undefined : Number(level), outfit });
+    const next = await post(`/api/characters/${form.dataset.id}`, { stats, level: level === undefined ? undefined : Number(level), outfit, inventory });
     if (requestedToken !== token) return;
     applyState(next, ++refreshNumber);
     form.closest('dialog').close();
@@ -896,6 +932,11 @@ app.addEventListener('input', event => {
   app.querySelector('#login-error').textContent = '';
 });
 app.addEventListener('change', event => {
+  if (event.target.matches('#edit-form select[name="outfit"]')) {
+    const { form, value } = event.target;
+    const selected = state.outfits?.find(option => option.id === value);
+    form.querySelector('[data-skin-preview]').src = portraitAsset({ id: form.dataset.id, outfit: value, skinAsset: selected?.asset });
+  }
   if (event.target.matches('[data-chapter-volume]')) setChapterVolume(event.target);
   if (event.target.id === 'enemy-target') paintEnemyDesk();
   if (event.target.id !== 'media-file') return;
